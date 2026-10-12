@@ -137,20 +137,38 @@ def test_orphans_cleanup(
 def test_cleanup_specific_orphans(
     file_content_unit_with_name_factory,
     file_content_api_client,
+    artifacts_api_client,
     pulpcore_bindings,
     file_bindings,
+    random_artifact_factory,
     monitor_task,
 ):
-    content_unit_1 = file_content_unit_with_name_factory("1.iso")
+    artifact = random_artifact_factory()
+    unrelated_artifact = random_artifact_factory()
+    task = file_content_api_client.create(artifact=artifact.pulp_href, relative_path="1.iso")
+    content_unit_1 = file_content_api_client.read(monitor_task(task.task).created_resources[0])
     content_unit_2 = file_content_unit_with_name_factory("2.iso")
-    cleanup_dict = {"content_hrefs": [content_unit_1.pulp_href], "orphan_protection_time": 0}
+    content_unit_3 = file_content_unit_with_name_factory("3.iso")
+    content_artifact_href = content_unit_1.artifact
+    cleanup_dict = {
+        "content_hrefs": [content_unit_1.pulp_href, content_unit_3.pulp_href],
+        "orphan_protection_time": 0,
+    }
     monitor_task(pulpcore_bindings.OrphansCleanupApi.cleanup(cleanup_dict).task)
 
-    # Assert that content_unit_2 is gone and content_unit_1 is present
+    # Assert that content_unit_1 is removed, while content_unit_2 remains.
     with pytest.raises(file_bindings.ApiException) as exc:
         file_content_api_client.read(content_unit_1.pulp_href)
     assert exc.value.status == 404
     assert file_content_api_client.read(content_unit_2.pulp_href).pulp_href
+    with pytest.raises(file_bindings.ApiException) as exc:
+        file_content_api_client.read(content_unit_3.pulp_href)
+    assert exc.value.status == 404
+    with pytest.raises(pulpcore_bindings.ApiException) as exc:
+        artifacts_api_client.read(content_artifact_href)
+    assert exc.value.status == 404
+    assert artifacts_api_client.read(content_unit_2.artifact).pulp_href
+    assert artifacts_api_client.read(unrelated_artifact.pulp_href).pulp_href
 
     # Test whether the `content_hrefs` param raises a ValidationError with [] as the value
     content_hrefs_dict = {"content_hrefs": []}
