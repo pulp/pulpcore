@@ -4,7 +4,6 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth import logout as auth_logout
 from django.contrib.auth.models import Permission
 from django.contrib.contenttypes.models import ContentType
-from django.core.exceptions import FieldError
 from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404
 from django_filters.rest_framework import filters
@@ -196,16 +195,17 @@ class GroupUserViewSet(NamedModelViewSet):
         Add a user to a group.
         """
         group = Group.objects.get(pk=group_pk)
-        if not request.data:
+
+        # TODO Cast this into a proper serializer.
+        lookup = {k: v for k, v in request.data.items() if k in ["pk", "id", "username"]}
+        if len(lookup) != 1:
             raise ValidationError(
                 _("Please provide one of the following values for User: 'pk', 'id', 'username'")
             )
         try:
-            user = User.objects.get(**request.data)
-        except (User.DoesNotExist, FieldError):
-            raise ValidationError(
-                _("Could not find user {}").format(request.data.get("username", None))
-            )
+            user = User.objects.get(**lookup)
+        except (User.DoesNotExist, ValueError):
+            raise ValidationError(_("Could not find user '{}'.").format(lookup))
         group.user_set.add(user)
         group.save()
         serializer = GroupUserSerializer(user, context={"request": request})
