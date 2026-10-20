@@ -18,6 +18,7 @@ from pulpcore.app.checks import (
     workload_identity_unqualified_name_scopes,
 )
 from pulpcore.app.models import Domain, Group, Repository
+from pulpcore.app.models.access_policy import AutoAddObjPermsMixin
 from pulpcore.app.models.role import Role
 from pulpcore.app.role_util import get_objects_for_user
 from pulpcore.app.util import get_prn
@@ -37,6 +38,15 @@ WI_BACKENDS = [
     "pulpcore.backends.ObjectRolePermissionBackend",
     "pulpcore.app.workload_identity.backend.WorkloadIdentityBackend",
 ]
+
+
+@pytest.fixture
+def db(db, monkeypatch):
+    # Overwrite the pytest-django fixture for this file.
+    monkeypatch.setattr(
+        AutoAddObjPermsMixin, "add_roles_for_object_creator", lambda self, roles: None
+    )
+    return db
 
 
 @pytest.fixture(autouse=True)
