@@ -39,7 +39,7 @@ from pulpcore.app.viewsets.base import (
 )
 from pulpcore.app.viewsets.custom_filters import LabelFilter, WithContentFilter, WithContentInFilter
 from pulpcore.constants import PROTECTED_REPO_VERSION_MESSAGE
-from pulpcore.filters import BaseFilterSet, HyperlinkRelatedFilter
+from pulpcore.filters import BaseFilterSet, HyperlinkRelatedFilter, StableOrderingFilter
 from pulpcore.tasking.tasks import dispatch
 
 
@@ -96,6 +96,19 @@ class RepositoryFilter(BaseFilterSet):
             "retain_repo_versions": NULLABLE_NUMERIC_FILTER_OPTIONS,
             "retain_checkpoints": NULLABLE_NUMERIC_FILTER_OPTIONS,
         }
+
+    @classmethod
+    def get_filters(cls):
+        filters = super().get_filters()
+        # Only plugins that support unversioned repositories expose the versioned field
+        filters["ordering"] = StableOrderingFilter(
+            fields=tuple(
+                (field, param)
+                for param, field in filters["ordering"].param_map.items()
+                if field != "versioned"
+            )
+        )
+        return filters
 
 
 class BaseRepositoryViewSet(NamedModelViewSet):

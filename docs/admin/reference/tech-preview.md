@@ -7,3 +7,4 @@ The following features are currently being released as part of tech preview:
 - Domains - Multi-Tenancy
 - [Checkpoint](site:pulpcore/docs/user/guides/checkpoint/)
 - [Vulnerability Report](site:pulpcore/docs/dev/learn/other/vulnerability-report/)
+- [Unversioned Repositories](site:pulpcore/docs/dev/learn/subclassing/unversioned-repositories/)

@@ -10,9 +10,16 @@ from aiohttp.web_exceptions import HTTPMovedPermanently
 from asgiref.sync import sync_to_async
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
+from django.utils.http import http_date
 
 from pulpcore.content.handler import Handler, PathNotResolved, _current_distribution
-from pulpcore.plugin.models import Content, ContentArtifact, Distribution, Repository
+from pulpcore.plugin.models import (
+    Content,
+    ContentArtifact,
+    Distribution,
+    Repository,
+    RepositoryContent,
+)
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.django_db]
 
@@ -266,3 +273,83 @@ async def test_index_probe_is_existence_only_with_limit(
     assert probe.rstrip().endswith("LIMIT 1")
     assert "EXISTS" in probe
     assert "unnest" not in probe.lower()
+
+
+async def test_unversioned_file_lookup_uses_path_index(serve, created):
+    """Unversioned files are looked up in the path index, not by scanning ContentArtifact paths."""
+    path = "com/example/mylib/1.0/mylib-1.0.jar"
+
+    @sync_to_async
+    def build():
+        repository = Repository.objects.create(name=str(uuid.uuid4()), versioned=False)
+        created["repositories"].append(repository.pk)
+        repository.CONTENT_TYPES = [Content]
+        content = Content.objects.create(pulp_type="core.content")
+        created["contents"].append(content.pk)
+        ContentArtifact.objects.create(content=content, relative_path=path)
+        repository.new_version().add_content(Content.objects.filter(pk=content.pk))
+        return repository
+
+    repository = await build()
+    name = str(uuid.uuid4())
+    distribution = await Distribution.objects.acreate(
+        name=name, base_path=name, repository=repository
+    )
+    created["distributions"].append(distribution.pk)
+
+    served, queries = await capture_sql(serve(distribution, path))
+
+    assert served.relative_path == path
+    assert any('FROM "core_repositorycontentartifact"' in sql for sql in queries)
+    assert not contentartifact_sql(queries)
+
+
+async def test_unversioned_list_directory_uses_path_index(created):
+    """Unversioned directories are listed from the path index, not by scanning ContentArtifacts."""
+
+    @sync_to_async
+    def build():
+        repository = Repository.objects.create(name=str(uuid.uuid4()), versioned=False)
+        created["repositories"].append(repository.pk)
+        repository.CONTENT_TYPES = [Content]
+        pks = []
+        for path in ("top.txt", "org/a.jar", "org/b/c.jar"):
+            content = Content.objects.create(pulp_type="core.content")
+            created["contents"].append(content.pk)
+            ContentArtifact.objects.create(content=content, relative_path=path)
+            pks.append(content.pk)
+        repository.new_version().add_content(Content.objects.filter(pk__in=pks))
+        return repository.latest_version()
+
+    membership = await build()
+
+    (root, _, _), queries = await capture_sql(Handler().list_directory(membership, None, ""))
+    nested, _, _ = await Handler().list_directory(membership, None, "org/")
+
+    assert root == {"top.txt", "org/"}
+    assert nested == {"a.jar", "b/"}
+    assert any('FROM "core_repositorycontentartifact"' in sql for sql in queries)
+    assert not contentartifact_sql(queries)
+
+
+async def test_unversioned_last_modified_is_time_content_was_added(created):
+    """Last-Modified of an unversioned file is when its content was added to the repository."""
+
+    @sync_to_async
+    def build():
+        repository = Repository.objects.create(name=str(uuid.uuid4()), versioned=False)
+        created["repositories"].append(repository.pk)
+        repository.CONTENT_TYPES = [Content]
+        content = Content.objects.create(pulp_type="core.content")
+        created["contents"].append(content.pk)
+        ca = ContentArtifact.objects.create(content=content, relative_path="a.txt")
+        repository.new_version().add_content(Content.objects.filter(pk=content.pk))
+        added = RepositoryContent.objects.get(repository=repository, content=content).pulp_created
+        return ca, repository.latest_version(), added
+
+    ca, membership, added = await build()
+    headers = {}
+
+    await Handler._set_last_modified_header(headers, ca=ca, rv=membership)
+
+    assert headers["Last-Modified"] == http_date(added.timestamp())
