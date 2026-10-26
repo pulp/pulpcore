@@ -153,7 +153,8 @@ class FileRepositoryViewSet(RepositoryViewSet, ModifyRepositoryActionMixin, Role
     """
     <!-- User-facing documentation, rendered as html-->
     FileRepository represents a single file repository, to which content can be synced, added,
-    or removed.
+    or removed. Repositories with versioned=False (TECH PREVIEW) store their content without
+    repository versions.
     """
 
     endpoint_name = "file"
@@ -265,6 +266,8 @@ class FileRepositoryViewSet(RepositoryViewSet, ModifyRepositoryActionMixin, Role
         serializer.is_valid(raise_exception=True)
 
         repository = self.get_object()
+        if not repository.versioned:
+            raise ValidationError("Sync is not supported for unversioned repositories.")
         remote = serializer.validated_data.get("remote", repository.remote)
 
         mirror = serializer.validated_data.get("mirror", False)

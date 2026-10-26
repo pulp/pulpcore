@@ -279,6 +279,11 @@ class PulpExporterSerializer(ExporterSerializer):
         allow_null=True,
     )
 
+    def validate_repositories(self, value):
+        if any(not repository.versioned for repository in value):
+            raise serializers.ValidationError(_("Unversioned repositories cannot be exported."))
+        return value
+
     class Meta:
         model = models.PulpExporter
         fields = ExporterSerializer.Meta.fields + ("path", "repositories", "last_export")

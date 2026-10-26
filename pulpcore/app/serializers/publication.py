@@ -58,6 +58,10 @@ class PublicationSerializer(ModelSerializer):
             return data
         elif repository and not repository_version:
             validate_repo_and_remote(repository, "repository")
+            if not repository.versioned:
+                raise serializers.ValidationError(
+                    _("Publications are not supported for unversioned repositories.")
+                )
             version = repository.latest_version()
             if version:
                 new_data = {"repository_version": version}
@@ -374,6 +378,10 @@ class DistributionSerializer(ModelSerializer):
         ):
             raise serializers.ValidationError(
                 _("The 'checkpoint' attribute may only be used with the 'repository' attribute.")
+            )
+        elif checkpoint and not repository_provided.versioned:
+            raise serializers.ValidationError(
+                _("The 'checkpoint' attribute is not supported for unversioned repositories.")
             )
 
         # Validate that repository and its remote are of a compatible type

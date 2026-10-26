@@ -15,7 +15,14 @@ from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 from rest_framework.serializers import ValidationError as DRFValidationError
 
-from pulpcore.app.models import Content, ContentArtifact, Repository, RepositoryVersion
+from pulpcore.app.models import (
+    Content,
+    ContentArtifact,
+    Repository,
+    RepositoryContent,
+    RepositoryMembership,
+    RepositoryVersion,
+)
 from pulpcore.app.util import extract_pk, get_domain_pk, get_prn, raise_for_unknown_content_units
 from pulpcore.app.viewsets import NamedModelViewSet
 from pulpcore.constants import LABEL_KEY_CHARS
@@ -133,12 +140,14 @@ class RepoVersionHrefPrnFilter(Filter):
         super().__init__(*args, **kwargs)
 
     @staticmethod
-    def get_repository_version(value):
+    def get_repository_version(value, allow_unversioned=False):
         """
         Get the repository version from the HREF/PRN value provided by the user.
 
         Args:
             value (string): The RepositoryVersion href/prn to filter by
+            allow_unversioned (bool): Whether to return a RepositoryMembership for the href/prn of
+                an unversioned repository. Only for filters that use nothing but its `content`.
         """
         if not value:
             raise serializers.ValidationError(
@@ -148,6 +157,8 @@ class RepoVersionHrefPrnFilter(Filter):
         object = NamedModelViewSet.get_resource(value)
         if isinstance(object, Repository):
             object = object.latest_version()
+        if allow_unversioned and isinstance(object, RepositoryMembership):
+            return object
         if not isinstance(object, RepositoryVersion):
             raise serializers.ValidationError(
                 detail=_("URI {u} not found for {m}.").format(u=value, m="repositoryversion")
@@ -288,7 +299,7 @@ class ArtifactRepositoryVersionFilter(RepoVersionHrefPrnFilter):
             # user didn't supply a value
             return qs
 
-        repo_version = self.get_repository_version(value)
+        repo_version = self.get_repository_version(value, allow_unversioned=True)
         content = repo_version.content
         artifact_pks = ContentArtifact.objects.filter(content__in=content).values("artifact__pk")
         return qs.filter(pk__in=artifact_pks)
@@ -312,7 +323,7 @@ class ContentRepositoryVersionFilter(RepoVersionHrefPrnFilter):
             # user didn't supply a value
             return qs
 
-        repo_version = self.get_repository_version(value)
+        repo_version = self.get_repository_version(value, allow_unversioned=True)
         return qs.filter(pk__in=repo_version.content)
 
 
@@ -485,18 +496,28 @@ class DistributionWithContentFilter(Filter):
         # we are later appending distributions to a list value representing a single repository
         # version
         versions_distributions = defaultdict(list)
+        # distributions of unversioned repositories serve the repository itself
+        repositories_distributions = defaultdict(list)
 
         for dist in qs.filter(
             Q(publication__isnull=False)
             | Q(repository__isnull=False)
             | Q(repository_version__isnull=False)
         ):
-            _repo, repo_version, publication = dist.get_repository_publication_and_version()
-            if repo_version and (publication or not dist.detail_model.SERVE_FROM_PUBLICATION):
+            repo, repo_version, publication = dist.get_repository_publication_and_version()
+            if isinstance(repo_version, RepositoryMembership):
+                repositories_distributions[repo.pk].append(dist.pk)
+            elif repo_version and (publication or not dist.detail_model.SERVE_FROM_PUBLICATION):
                 versions_distributions[repo_version.pk].append(dist.pk)
 
         content = NamedModelViewSet.get_resource(value)
         versions = RepositoryVersion.objects.with_content([content.pk]).values_list("pk", flat=True)
+        repositories = RepositoryContent.objects.filter(
+            content_id=content.pk, version_added__isnull=True
+        ).values_list("repository_id", flat=True)
 
-        distributions = chain.from_iterable(versions_distributions[version] for version in versions)
+        distributions = chain(
+            chain.from_iterable(versions_distributions[version] for version in versions),
+            chain.from_iterable(repositories_distributions[repo] for repo in repositories),
+        )
         return qs.filter(pk__in=distributions)
