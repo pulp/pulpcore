@@ -1795,7 +1795,8 @@ class RepositoryMembership:
     No repository lock is taken, so the repository hooks can run concurrently for the same
     repository; a hook that writes data derived from repository state must serialize itself
     (e.g. with `pg_advisory_xact_lock` per key). One live unit per path is enforced by the
-    `RepositoryContentArtifact` path index and its triggers.
+    `RepositoryContentArtifact` path index and its triggers. Concurrent changes of the same
+    content may leave unused sequence numbers.
 
     Warning:
         Content displaced by an add at the same relative path is not reported by `removed()`.
@@ -2006,13 +2007,15 @@ class RepositoryMembership:
     def remove_content(self, content):
         self._check_mutable(content)
         rows = self._content_relationships().filter(content_id__in=content)
-        removed = set(rows.values_list("content_id", flat=True))
-        if not removed:
+        if not rows.exists():
             return
+        seq = _next_change_seq()
         with transaction.atomic():
             self._delete_leaf_rows(rows)
             # Removed rows are kept as tombstones so the removal shows up in changes
-            rows.filter(content_id__in=removed).update(removed_seq=_next_change_seq())
+            rows.update(removed_seq=seq)
+        # Each call has its own seq, so these are exactly the rows tombstoned above
+        removed = set(self._rows().filter(removed_seq=seq).values_list("content_id", flat=True))
         # Content added and removed again through this instance is unchanged
         self._removed |= removed - self._added
         self._added -= removed
