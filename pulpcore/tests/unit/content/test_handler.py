@@ -528,6 +528,28 @@ def test_pull_through_save_multi_artifact_content(
     assert {ca2.artifact, artifact123} == artifacts
 
 
+def test_pull_through_save_content_other_relative_path(
+    remote123, request123, download_result_mock, monkeypatch
+):
+    """
+    Ensure the request path resolves to the plugin's saved CA when their relative paths differ.
+    """
+    handler = Handler()
+    remote123.get_remote_artifact_content_type = Mock(return_value=Content)
+
+    def content_init(art, path):
+        return Content(), {"c123": art}
+
+    monkeypatch.setattr(Content, "init_from_artifact_and_relative_path", content_init)
+    ca = ContentArtifact(relative_path="token/c123")
+    ra = RemoteArtifact(url=f"{remote123.url}/c123", remote=remote123, content_artifact=ca)
+
+    content_artifacts = handler._save_artifact(download_result_mock, ra, request=request123)
+    saved_ca = content_artifacts["c123"]
+    assert saved_ca.content is not None
+    assert saved_ca == content_artifacts["token/c123"]
+
+
 def test_pull_through_save_single_artifact_on_demand_content(
     remote123, request123, download_result_mock, monkeypatch
 ):
