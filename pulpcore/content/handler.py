@@ -1237,6 +1237,10 @@ class Handler:
                 content_artifact.save()
         ret = {content_artifact.relative_path: content_artifact}
         if cas:
+            # The request path can differ from the saved relative path, e.g. a signed segment in
+            # the path, so it should still resolve to the saved ContentArtifact of this artifact
+            saved = next((ca for ca in cas if ca.artifact_id == artifact.pk), content_artifact)
+            ret[content_artifact.relative_path] = saved
             ret.update({ca.relative_path: ca for ca in cas})
         return ret
 
