@@ -917,8 +917,10 @@ class Handler:
 
                 except MultipleObjectsReturned:
                     log.error(
-                        "Multiple (pass-through) matches for {b}/{p}",
-                        {"b": distro.base_path, "p": original_rel_path},
+                        "Multiple (pass-through) matches for {b}/{p}".format(
+                            b=distro.base_path,
+                            p=original_rel_path,
+                        )
                     )
                     raise
                 except ObjectDoesNotExist:
@@ -995,8 +997,10 @@ class Handler:
 
             except MultipleObjectsReturned:
                 log.error(
-                    "Multiple (pass-through) matches for {b}/{p}",
-                    {"b": distro.base_path, "p": original_rel_path},
+                    "Multiple (pass-through) matches for {b}/{p}".format(
+                        b=distro.base_path,
+                        p=original_rel_path,
+                    )
                 )
                 raise
             except ObjectDoesNotExist:
