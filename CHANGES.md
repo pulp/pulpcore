@@ -8,6 +8,29 @@
 
 [//]: # (towncrier release notes start)
 
+## 3.73.51 (2026-12-03) {: #3.73.51 }
+
+### REST API {: #3.73.51-rest-api }
+
+#### Bugfixes {: #3.73.51-rest-api-bugfix }
+
+- Fixed a race condition during concurrent on-demand downloads where unlinking an already-moved temporary artifact raised FileNotFoundError and aborted client transfers.
+  [#8383](https://github.com/pulp/pulpcore/issues/8383)
+
+### Plugin API {: #3.73.51-plugin-api }
+
+No significant changes.
+
+### Pulp File {: #3.73.51-pulp-file }
+
+No significant changes.
+
+### Pulp Cert Guard {: #3.73.51-pulp-cert-guard }
+
+No significant changes.
+
+---
+
 ## 3.73.50 (2026-11-18) {: #3.73.50 }
 
 ### REST API {: #3.73.50-rest-api }
