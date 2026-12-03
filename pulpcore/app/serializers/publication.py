@@ -424,12 +424,7 @@ class ArtifactDistributionSerializer(DistributionSerializer):
 
     class Meta:
         model = models.ArtifactDistribution
-        fields = tuple(
-            set(DistributionSerializer.Meta.fields)
-            - {
-                "repository",
-            }
-        )
+        fields = tuple(f for f in DistributionSerializer.Meta.fields if f != "repository")
 
 
 def validate_repo_and_remote(repository, field, **kwargs):
