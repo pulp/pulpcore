@@ -1,5 +1,6 @@
 from logging import getLogger
 
+from django.db.models import F, Func
 from django.db.models.deletion import ProtectedError
 
 from pulpcore.app.models import (
@@ -43,10 +44,11 @@ def reclaim_space(repo_pks, keeplist_rv_pks=None, force=False):
     )
 
     if keeplist_rv_pks:
-        rv_qs = RepositoryVersion.objects.filter(pk__in=keeplist_rv_pks)
-        rv_content = Content.objects.none()
-        for rv in rv_qs.iterator():
-            rv_content |= rv.content
+        rv_content = (
+            RepositoryVersion.objects.filter(pk__in=keeplist_rv_pks)
+            .annotate(content_pk=Func(F("content_ids"), function="unnest"))
+            .values("content_pk")
+        )
         c_reclaim_qs = c_reclaim_qs.exclude(pk__in=rv_content)
 
     content_distinct = c_reclaim_qs.distinct("pulp_type")
