@@ -8,6 +8,29 @@
 
 [//]: # (towncrier release notes start)
 
+## 3.125.2 (2026-12-03) {: #3.125.2 }
+
+### REST API {: #3.125.2-rest-api }
+
+#### Bugfixes {: #3.125.2-rest-api-bugfix }
+
+- Fixed a race condition during concurrent on-demand downloads where unlinking an already-moved temporary artifact raised FileNotFoundError and aborted client transfers.
+  [#8383](https://github.com/pulp/pulpcore/issues/8383)
+
+### Plugin API {: #3.125.2-plugin-api }
+
+No significant changes.
+
+### Pulp File {: #3.125.2-pulp-file }
+
+No significant changes.
+
+### Pulp Cert Guard {: #3.125.2-pulp-cert-guard }
+
+No significant changes.
+
+---
+
 ## 3.125.1 (2026-11-26) {: #3.125.1 }
 
 ### REST API {: #3.125.1-rest-api }
@@ -503,6 +526,29 @@ No significant changes.
 No significant changes.
 
 ### Pulp Cert Guard {: #3.119.0-pulp-cert-guard }
+
+No significant changes.
+
+---
+
+## 3.118.9 (2026-12-03) {: #3.118.9 }
+
+### REST API {: #3.118.9-rest-api }
+
+#### Bugfixes {: #3.118.9-rest-api-bugfix }
+
+- Fixed a race condition during concurrent on-demand downloads where unlinking an already-moved temporary artifact raised FileNotFoundError and aborted client transfers.
+  [#8383](https://github.com/pulp/pulpcore/issues/8383)
+
+### Plugin API {: #3.118.9-plugin-api }
+
+No significant changes.
+
+### Pulp File {: #3.118.9-pulp-file }
+
+No significant changes.
+
+### Pulp Cert Guard {: #3.118.9-pulp-cert-guard }
 
 No significant changes.
 
@@ -1837,6 +1883,29 @@ No significant changes.
 No significant changes.
 
 ### Pulp Cert Guard {: #3.106.0-pulp-cert-guard }
+
+No significant changes.
+
+---
+
+## 3.105.29 (2026-12-03) {: #3.105.29 }
+
+### REST API {: #3.105.29-rest-api }
+
+#### Bugfixes {: #3.105.29-rest-api-bugfix }
+
+- Fixed a race condition during concurrent on-demand downloads where unlinking an already-moved temporary artifact raised FileNotFoundError and aborted client transfers.
+  [#8383](https://github.com/pulp/pulpcore/issues/8383)
+
+### Plugin API {: #3.105.29-plugin-api }
+
+No significant changes.
+
+### Pulp File {: #3.105.29-pulp-file }
+
+No significant changes.
+
+### Pulp Cert Guard {: #3.105.29-pulp-cert-guard }
 
 No significant changes.
 
@@ -3495,6 +3564,29 @@ No significant changes.
 
 ---
 
+## 3.85.38 (2026-12-03) {: #3.85.38 }
+
+### REST API {: #3.85.38-rest-api }
+
+#### Bugfixes {: #3.85.38-rest-api-bugfix }
+
+- Fixed a race condition during concurrent on-demand downloads where unlinking an already-moved temporary artifact raised FileNotFoundError and aborted client transfers.
+  [#8383](https://github.com/pulp/pulpcore/issues/8383)
+
+### Plugin API {: #3.85.38-plugin-api }
+
+No significant changes.
+
+### Pulp File {: #3.85.38-pulp-file }
+
+No significant changes.
+
+### Pulp Cert Guard {: #3.85.38-pulp-cert-guard }
+
+No significant changes.
+
+---
+
 ## 3.85.37 (2026-11-18) {: #3.85.37 }
 
 ### REST API {: #3.85.37-rest-api }
@@ -5117,6 +5209,29 @@ No significant changes.
   [#6244](https://github.com/pulp/pulpcore/issues/6244)
 
 ### Pulp Cert Guard {: #3.74.0-pulp-cert-guard }
+
+No significant changes.
+
+---
+
+## 3.73.51 (2026-12-03) {: #3.73.51 }
+
+### REST API {: #3.73.51-rest-api }
+
+#### Bugfixes {: #3.73.51-rest-api-bugfix }
+
+- Fixed a race condition during concurrent on-demand downloads where unlinking an already-moved temporary artifact raised FileNotFoundError and aborted client transfers.
+  [#8383](https://github.com/pulp/pulpcore/issues/8383)
+
+### Plugin API {: #3.73.51-plugin-api }
+
+No significant changes.
+
+### Pulp File {: #3.73.51-pulp-file }
+
+No significant changes.
+
+### Pulp Cert Guard {: #3.73.51-pulp-cert-guard }
 
 No significant changes.
 
@@ -8991,6 +9106,29 @@ No significant changes.
 No significant changes.
 
 ### Pulp Cert Guard
+
+No significant changes.
+
+---
+
+## 3.49.76 (2026-12-03) {: #3.49.76 }
+
+### REST API {: #3.49.76-rest-api }
+
+#### Bugfixes {: #3.49.76-rest-api-bugfix }
+
+- Fixed a race condition during concurrent on-demand downloads where unlinking an already-moved temporary artifact raised FileNotFoundError and aborted client transfers.
+  [#8383](https://github.com/pulp/pulpcore/issues/8383)
+
+### Plugin API {: #3.49.76-plugin-api }
+
+No significant changes.
+
+### Pulp File {: #3.49.76-pulp-file }
+
+No significant changes.
+
+### Pulp Cert Guard {: #3.49.76-pulp-cert-guard }
 
 No significant changes.
 
