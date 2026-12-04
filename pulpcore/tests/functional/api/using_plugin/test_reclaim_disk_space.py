@@ -104,6 +104,33 @@ def test_reclaim_with_version_keeplist(
     assert (report.total, report.done, report.state) == (1, 1, "completed")
 
 
+@pytest.mark.parallel
+def test_reclaim_keeps_uploaded_content(
+    pulpcore_bindings, file_bindings, file_repo, tmp_path, monitor_task
+):
+    """Uploaded content without a remote remains available after reclaim."""
+    # Uploaded content has no remote artifact from which it can be downloaded again.
+    path = tmp_path / "uploaded.txt"
+    path.write_text("uploaded content")
+    content = file_bindings.ContentFilesApi.upload(relative_path=path.name, file=str(path))
+    monitor_task(
+        file_bindings.RepositoriesFileApi.modify(
+            file_repo.pulp_href, {"add_content_units": [content.pulp_href]}
+        ).task
+    )
+
+    response = pulpcore_bindings.RepositoriesReclaimSpaceApi.reclaim(
+        {"repo_hrefs": [file_repo.pulp_href]}
+    )
+    task = monitor_task(response.task)
+    report = next(
+        report for report in task.progress_reports if report.code == "reclaim-space.artifact"
+    )
+    # No artifacts are eligible, and the upload stays linked to its artifact.
+    assert (report.total, report.done, report.state) == (0, 0, "completed")
+    assert file_bindings.ContentFilesApi.read(content.pulp_href).artifact == content.artifact
+
+
 @pytest.fixture
 def sync_repository_distribution(
     file_bindings,
