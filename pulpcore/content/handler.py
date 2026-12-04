@@ -58,6 +58,8 @@ from pulpcore.app.models import (  # noqa: E402
     Publication,
     Remote,
     RemoteArtifact,
+    RepositoryContentArtifact,
+    RepositoryMembership,
 )
 from pulpcore.app.storage_backends import signed_url  # noqa: E402
 from pulpcore.app.util import (  # noqa: E402
@@ -651,6 +653,31 @@ class Handler:
     def _set_etag_headers(headers, sha):
         headers["ETag"] = f'"{sha}"'
 
+    def _list_directory_from_index(self, repository, path):
+        """
+        List a directory of an unversioned repository from the RepositoryContentArtifact index.
+
+        Args:
+            repository (pulpcore.app.models.Repository): The unversioned repository.
+            path (str): The directory path, with a trailing slash; empty string for the root.
+
+        Returns:
+            tuple: ``(directory_list, dates, sizes)`` for the immediate children of ``path``.
+        """
+        directory_list = set()
+        dates = {}
+        sizes = {}
+        rows = RepositoryContentArtifact.objects.filter(
+            repository=repository, parent_dir=path
+        ).values_list("child_name", "is_dir", "size", "last_modified")
+        for child_name, is_dir, size, last_modified in rows:
+            directory_list.add(child_name)
+            if last_modified is not None:
+                dates[child_name] = last_modified
+            if not is_dir and size is not None:
+                sizes[child_name] = size
+        return directory_list, dates, sizes
+
     async def list_directory(self, repo_version, publication, path):
         """
         Generate a set with directory listing of the path.
@@ -690,6 +717,12 @@ class Handler:
             if publication and repo_version:
                 raise Exception("Either a repo_version or publication can be specified.")
             content_repo_ver = repo_version or publication.published_version
+            # An unversioned repository served at its current state lists directly from the
+            # RepositoryContentArtifact index: one (repository, parent_dir) scan returns the
+            # immediate children with metadata inline, O(children) instead of O(repo). A publication
+            # pinned to a past change sequence (``_seq`` set) falls through to the membership scan.
+            if isinstance(content_repo_ver, RepositoryMembership) and content_repo_ver._seq is None:
+                return self._list_directory_from_index(content_repo_ver.repository, path)
             directory_list = set()
             dates = {}
             content_to_find = {}
@@ -959,13 +992,27 @@ class Handler:
             index_path = "{}index.html".format(rel_path)
 
             # Existence-only probe: select just the pk and stop at the first match.
-            index_matches = ContentArtifact.objects.filter(
-                Exists(
-                    repo_version._content_relationships().filter(content_id=OuterRef("content_id"))
-                ),
-                relative_path=index_path,
-            ).values_list("pk", flat=True)[:1]
-            contentartifact_exists = bool([pk async for pk in index_matches])
+            if isinstance(repo_version, RepositoryMembership) and repo_version._seq is None:
+                # Unversioned current state: a single point probe on the unique path index, so a
+                # no-match is a cheap empty lookup rather than an instance-wide ContentArtifact scan.
+                # The unique index leads with pulp_domain_id, so the domain predicate is required
+                # for the probe to use it instead of a sequential scan.
+                contentartifact_exists = await RepositoryContentArtifact.objects.filter(
+                    pulp_domain_id=repository.pulp_domain_id,
+                    repository=repository,
+                    relative_path=index_path,
+                    is_dir=False,
+                ).aexists()
+            else:
+                index_matches = ContentArtifact.objects.filter(
+                    Exists(
+                        repo_version._content_relationships().filter(
+                            content_id=OuterRef("content_id")
+                        )
+                    ),
+                    relative_path=index_path,
+                ).values_list("pk", flat=True)[:1]
+                contentartifact_exists = bool([pk async for pk in index_matches])
             if contentartifact_exists:
                 original_rel_path = index_path
                 headers = self.response_headers(original_rel_path, distro)

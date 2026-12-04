@@ -255,6 +255,41 @@ def test_add_and_remove_in_one_operation(repository, content_pks):
     assert _rows(repository) == {content_pks[0]}
 
 
+def test_add_content_processes_input_in_bounded_batches(repository, monkeypatch):
+    """add_content writes in batches of MEMBERSHIP_BATCH_SIZE.
+
+    Converting an unversioned repository from a large base version adds millions of units in one
+    operation. Building one RepositoryContent instance per unit, or sending one bind parameter per
+    unit in the "already present?" lookup, would blow up worker memory and exceed PostgreSQL's
+    65535-parameter limit. The write must therefore be chunked; this verifies the chunking with a
+    small batch size so a handful of units already spans several batches.
+    """
+    import pulpcore.app.models.repository as repo_module
+
+    monkeypatch.setattr(repo_module, "MEMBERSHIP_BATCH_SIZE", 2)
+    contents = [Content(pulp_type="core.content") for _ in range(0, 5)]
+    Content.objects.bulk_create(contents)
+    pks = [content.pk for content in contents]
+
+    original_bulk_create = RepositoryContent.objects.bulk_create
+    batch_sizes = []
+
+    def recording_bulk_create(objs, *args, **kwargs):
+        objs = list(objs)
+        batch_sizes.append(len(objs))
+        return original_bulk_create(objs, *args, **kwargs)
+
+    monkeypatch.setattr(RepositoryContent.objects, "bulk_create", recording_bulk_create)
+
+    version = repository.new_version()
+    version.add_content(_qs(*pks))
+
+    # Every unit landed and is reported as added, and no single insert exceeded the batch size.
+    assert _rows(repository) == set(pks)
+    assert _pks(version.added()) == set(pks)
+    assert batch_sizes == [2, 2, 1]
+
+
 def test_set_content(repository, content_pks):
     """Verify that `set_content()` removes the extra content and adds the missing content."""
     _add_rows(repository, content_pks[:2])

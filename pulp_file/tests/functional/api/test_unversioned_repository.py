@@ -352,3 +352,103 @@ def test_publication_patches_previous_manifest(
 
     assert len(full) == 2
     assert patched == full
+
+
+def _live_counts(repo_href, path):
+    """Return (live leaf rows, live log rows) for a path via the manager shell."""
+    import subprocess
+
+    repo_uuid = repo_href.split("/")[-2]
+    commands = (
+        "from pulpcore.app.models import RepositoryContentArtifact, RepositoryContent;"
+        "leaf = RepositoryContentArtifact.objects.filter("
+        f"repository='{repo_uuid}', relative_path='{path}', is_dir=False).count();"
+        "live = RepositoryContent.objects.filter("
+        f"repository='{repo_uuid}', version_added__isnull=True, removed_seq__isnull=True).count();"
+        "print(leaf, live)"
+    )
+    process = subprocess.run(
+        ["pulpcore-manager", "shell", "-c", commands], capture_output=True, check=True
+    )
+    leaf, live = process.stdout.decode().split()
+    return int(leaf), int(live)
+
+
+def test_concurrent_upload_same_path_one_live_unit(
+    file_bindings,
+    unversioned_repo,
+    file_distribution_factory,
+    random_artifact_factory,
+    download,
+):
+    """
+    Concurrent uploads of different content to the same relative path leave exactly one live unit.
+
+    Without the path index this race could leave two live units at one path (or none). The unique
+    (pulp_domain, repository, relative_path) slot serializes the writers and the trigger tombstones
+    the displaced content.
+    """
+    from concurrent.futures import ThreadPoolExecutor
+
+    distribution = file_distribution_factory(repository=unversioned_repo.pulp_href)
+    path = str(uuid.uuid4())
+    artifacts = [random_artifact_factory() for _ in range(8)]
+
+    def _upload(artifact):
+        return file_bindings.ContentFilesApi.upload_sync(
+            artifact=artifact.pulp_href,
+            relative_path=path,
+            repository=unversioned_repo.pulp_href,
+        )
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(_upload, artifacts))
+
+    leaf_count, live_count = _live_counts(unversioned_repo.pulp_href, path)
+    assert leaf_count == 1
+    assert live_count == 1
+
+    # The surviving unit is served, and its checksum matches one of the uploaded artifacts.
+    served = hashlib.sha256(download(distribution, path)).hexdigest()
+    assert served in {artifact.sha256 for artifact in artifacts}
+
+
+def _names(body):
+    from bs4 import BeautifulSoup
+
+    soup = BeautifulSoup(body, "html.parser")
+    # Drop the "../" parent-navigation link that the directory index always renders; the
+    # test cares about the directory's own children.
+    return {a.get_text() for a in soup.find_all("a")} - {"../"}
+
+
+def test_directory_listing_immediate_children(
+    file_bindings,
+    unversioned_repo,
+    file_distribution_factory,
+    file_content_unit_with_name_factory,
+    monitor_task,
+    download,
+):
+    """A directory listing shows only immediate children (files and subdirs), served dynamically."""
+    distribution = file_distribution_factory(repository=unversioned_repo.pulp_href)
+    contents = [
+        file_content_unit_with_name_factory("a/x.txt"),
+        file_content_unit_with_name_factory("a/b/y.txt"),
+        file_content_unit_with_name_factory("z.txt"),
+    ]
+    _modify(file_bindings, monitor_task, unversioned_repo, add=contents)
+
+    root = _names(download(distribution, ""))
+    assert "a/" in root
+    assert "z.txt" in root
+    assert "a/x.txt" not in root  # not a descendant, only immediate children
+    assert "y.txt" not in root
+
+    a_listing = _names(download(distribution, "a/"))
+    assert a_listing == {"x.txt", "b/"}
+
+    # No index.html was pre-generated for the directories.
+    with pytest.raises(ClientResponseError) as exc:
+        download(distribution, "a/index.html")
+    assert exc.value.status == 404
