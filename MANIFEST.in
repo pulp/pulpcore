@@ -3,6 +3,8 @@ graft pulp_certguard/tests/functional/artifacts
 exclude .gitleaks.toml
 include LICENSE
 include pulpcore/vendor/storages/LICENSE
+include pulpcore/vendor/django_obstore/LICENSE
+include pulpcore/vendor/django_obstore/KNOWN_ISSUES.md
 include pyproject.toml
 include CHANGES.md
 include COMMITMENT
