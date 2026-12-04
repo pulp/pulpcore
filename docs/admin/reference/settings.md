@@ -99,14 +99,7 @@ print(''.join(secrets.choice(chars) for i in range(50)))
 !!! note "Added in `3.70`"
     Starting in `3.70`, this should be used in the place of [`DEFAULT_FILE_STORAGE`](#default_file_storage).
 
-Pulp bundles its supported object-storage backends under `pulpcore.vendor.storages`.
-Use those import paths in `STORAGES` to select Pulp's bundled implementations. Existing
-Domain API `storage_class` values such as `storages.backends.s3.S3Storage` remain supported
-as compatibility identifiers.
-If your deployment overrides `DOMAIN_STORAGE_BACKENDS` or configures object storage in
-`STORAGES`, update implementation paths from `storages.backends.*` to
-`pulpcore.vendor.storages.backends.*` to select the bundled code.
-If no backend is configured, Pulp will by default use the local filesystem (`pulpcore.app.models.storage.FileSystem`).
+Pulp supports multiple storage backends using a vendored fork of [django-storages].
 
 The storage setting has the form:
 
@@ -135,7 +128,7 @@ Learn more on the
 Overview of the integration with Pulp:
 
 - **Supported**: We support (test) Amazon S3 and Azure.
-- **Untested**: Other vendored backends may work, but we provide no guarantee.
+- **Untested**: Other backends may work, but we provide no guarantee.
 
 
 ## Pulp Settings

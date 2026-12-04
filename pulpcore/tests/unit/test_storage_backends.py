@@ -13,6 +13,7 @@ from pulpcore.app.serializers.domain import (
     BackendChoiceField,
 )
 from pulpcore.app.storage_backends import (
+    DOMAIN_STORAGE_BACKENDS,
     backend_id,
     backend_path,
     legacy_backend_path,
@@ -89,7 +90,7 @@ def test_storage_redirect_backend_check_is_skipped_without_redirects():
 
 
 @pytest.mark.django_db
-def test_domain_implementation_can_change_without_updating_record():
+def test_domain_implementation_can_change_without_updating_record(monkeypatch):
     """Changing the backend mapping replaces its implementation without changing the row."""
     domain = Domain.objects.create(
         name="other",
@@ -102,24 +103,25 @@ def test_domain_implementation_can_change_without_updating_record():
     first_path = "pulpcore.tests.unit.test_storage_backends.FirstStorage"
     second_path = "pulpcore.tests.unit.test_storage_backends.SecondStorage"
     try:
-        with override_settings(DOMAIN_STORAGE_BACKENDS={"filesystem": first_path}):
-            first = domain.get_storage()
-            assert isinstance(first, FirstStorage)
-            assert first.settings["location"] == "/tmp/media"
-        with override_settings(DOMAIN_STORAGE_BACKENDS={"filesystem": second_path}):
-            second = domain.get_storage()
-            assert isinstance(second, SecondStorage)
-            domain.refresh_from_db()
-            assert domain.storage_class == original_storage_class
-            assert domain.storage_settings == original_storage_settings
-            assert domain.pulp_last_updated == original_last_updated
+        monkeypatch.setitem(DOMAIN_STORAGE_BACKENDS, STORAGE_BACKENDS.FILESYSTEM, first_path)
+        first = domain.get_storage()
+        assert isinstance(first, FirstStorage)
+        assert first.settings["location"] == "/tmp/media"
+
+        monkeypatch.setitem(DOMAIN_STORAGE_BACKENDS, STORAGE_BACKENDS.FILESYSTEM, second_path)
+        second = domain.get_storage()
+        assert isinstance(second, SecondStorage)
+        domain.refresh_from_db()
+        assert domain.storage_class == original_storage_class
+        assert domain.storage_settings == original_storage_settings
+        assert domain.pulp_last_updated == original_last_updated
     finally:
         storages.pop(domain.pulp_id, None)
 
 
-@override_settings(DOMAIN_STORAGE_BACKENDS={"s3": "example.adapters.S3Storage"})
-def test_implementation_mapping_does_not_change_backend_id():
-    """A deployment can replace code without updating a Domain row."""
+def test_implementation_mapping_does_not_change_backend_id(monkeypatch):
+    """A code change can replace the implementation without updating Domain rows."""
+    monkeypatch.setitem(DOMAIN_STORAGE_BACKENDS, STORAGE_BACKENDS.S3, "example.adapters.S3Storage")
     assert backend_id("example.adapters.S3Storage") == "s3"
     assert backend_path("s3") == "example.adapters.S3Storage"
     assert legacy_backend_path("example.adapters.S3Storage") == "storages.backends.s3.S3Storage"
