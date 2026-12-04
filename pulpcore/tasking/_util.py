@@ -138,6 +138,19 @@ def _execute_task_and_profile(task, profile_options):
         _execute_task(task)
 
 
+def _save_profile_artifact(task, path, name):
+    with with_domain(task.pulp_domain):
+        artifact = Artifact.init_and_validate(path)
+        try:
+            # Diagnostic files can be identical to a previous report, including task logs.
+            with transaction.atomic():
+                artifact.save()
+        except IntegrityError:
+            artifact = Artifact.objects.get(sha256=artifact.sha256, pulp_domain=task.pulp_domain)
+
+        ProfileArtifact.objects.get_or_create(artifact=artifact, name=name, task=task)
+
+
 def _memory_diagnostic_decorator(temp_dir, func):
     def __memory_diagnostic_decorator(task):
         mem_diagnostics_file_path = os.path.join(temp_dir, "memory_profile.datum")
@@ -152,16 +165,7 @@ def _memory_diagnostic_decorator(temp_dir, func):
         func(task)
 
         stop_event.set()
-        artifact = Artifact.init_and_validate(mem_diagnostics_file_path)
-        try:
-            # it is possible for the diagnostic artifact (memory report) to be identical to
-            # a previous report, in which case we need to handle the case where saving a new
-            # artifact fails.
-            artifact.save()
-        except IntegrityError:
-            artifact = Artifact.objects.get(sha256=artifact.sha256)
-
-        ProfileArtifact.objects.get_or_create(artifact=artifact, name="memory_profile", task=task)
+        _save_profile_artifact(task, mem_diagnostics_file_path, "memory_profile")
         _logger.info("Created memory diagnostic data.")
 
     return __memory_diagnostic_decorator
@@ -180,18 +184,7 @@ def _pyinstrument_diagnostic_decorator(temp_dir, func):
                 f.write(profiler.output_html())
                 f.flush()
 
-            artifact = Artifact.init_and_validate(str(profile_file_path))
-            try:
-                # it is possible for the diagnostic artifact (memory report) to be identical to
-                # a previous report, in which case we need to handle the case where saving a new
-                # artifact fails.
-                artifact.save()
-            except IntegrityError:
-                artifact = Artifact.objects.get(sha256=artifact.sha256)
-
-            ProfileArtifact.objects.get_or_create(
-                artifact=artifact, name="pyinstrument_profile", task=task
-            )
+            _save_profile_artifact(task, profile_file_path, "pyinstrument_profile")
             _logger.info("Created pyinstrument profile data.")
         else:
             func(task)
@@ -212,18 +205,7 @@ def _memray_diagnostic_decorator(temp_dir, func):
             ):
                 func(task)
 
-            artifact = Artifact.init_and_validate(str(profile_file_path))
-            try:
-                # it is possible for the diagnostic artifact (memory report) to be identical to
-                # a previous report, in which case we need to handle the case where saving a new
-                # artifact fails.
-                artifact.save()
-            except IntegrityError:
-                artifact = Artifact.objects.get(sha256=artifact.sha256)
-
-            ProfileArtifact.objects.get_or_create(
-                artifact=artifact, name="memray_profile", task=task
-            )
+            _save_profile_artifact(task, profile_file_path, "memray_profile")
             _logger.info("Created memray memory profile data.")
         else:
             func(task)
@@ -268,15 +250,7 @@ def _logging_decorator(temp_dir, is_debug, func):
             file_handler.close()
 
         # Save the log file as a ProfileArtifact
-        artifact = Artifact.init_and_validate(log_file_path)
-        try:
-            # it's unlikely for a log file to be identical, but we retain the same check as the
-            # other decorators
-            artifact.save()
-        except IntegrityError:
-            artifact = Artifact.objects.get(sha256=artifact.sha256)
-
-        ProfileArtifact.objects.get_or_create(artifact=artifact, name="task_logs", task=task)
+        _save_profile_artifact(task, log_file_path, "task_logs")
         _logger.info("Created task logging diagnostic data.")
 
     return __logging_decorator
