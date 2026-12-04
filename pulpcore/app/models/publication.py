@@ -377,12 +377,11 @@ class PublishedMetadata(Content):
 
 class AuthenticationRequired(PermissionError):
     """
-    Raised by a :class:`ContentGuard` when the request has no (or invalid) credentials at all.
+    Raised by a ContentGuard when the request has no (or invalid) credentials at all.
 
-    This is distinct from a plain :class:`PermissionError`, which signals that the request was
-    authenticated but is not authorized to access the content. The content app maps this
-    exception to an HTTP 401 response (with a `WWW-Authenticate` header), while a plain
-    `PermissionError` is mapped to an HTTP 403, matching normal HTTP authentication semantics.
+    Distinct from a plain PermissionError, which signals that the request was authenticated
+    but is not authorized to access the content. The content app maps this exception to an
+    HTTP 401 response and a plain PermissionError to an HTTP 403.
     """
 
 
@@ -714,6 +713,7 @@ class CompositeContentGuard(ContentGuard, AutoAddObjPermsMixin):
         Permit if ANY content-guard allows (OR permissions).
         """
         errors = []
+        authentication_required = False
         if not self.guards.all():
             # No guards specified? PASS
             return
@@ -723,16 +723,18 @@ class CompositeContentGuard(ContentGuard, AutoAddObjPermsMixin):
             try:
                 detail_guard.permit(request)
                 return  # success on first-pass
-            except AuthenticationRequired:
-                # Re-raise immediately to preserve 401 status, don't aggregate with other denials
-                raise
             except PermissionError as pe:
+                authentication_required |= isinstance(pe, AuthenticationRequired)
                 guard_error = _("Guard: '{}', HREF: '{}', class: '{}', denial: [{}].").format(
                     detail_guard.name, get_url(detail_guard), type(detail_guard), str(pe)
                 )
                 errors.append(guard_error)
 
         # If we get here - FAIL
+        # Offer the client a chance to authenticate if any guard asked for credentials.
+        if authentication_required:
+            msg = _("Access denied, authentication required. Refusals: {}").format(errors)
+            raise AuthenticationRequired(msg)
         msg = _("Access forbidden. Refusals: {}").format(errors)
         raise PermissionError(msg)
 
