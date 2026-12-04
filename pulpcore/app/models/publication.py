@@ -18,7 +18,7 @@ from django.contrib.postgres.indexes import OpClass, SpGistIndex
 from django.db import DatabaseError, IntegrityError, models, transaction
 from django.utils import timezone
 from django_lifecycle import AFTER_CREATE, AFTER_UPDATE, BEFORE_CREATE, BEFORE_DELETE, hook
-from rest_framework.exceptions import APIException
+from rest_framework.exceptions import APIException, AuthenticationFailed, NotAuthenticated
 from url_normalize import url_normalize
 
 from pulpcore.app.files import PulpTemporaryUploadedFile
@@ -375,6 +375,16 @@ class PublishedMetadata(Content):
         unique_together = ("publication", "relative_path")
 
 
+class AuthenticationRequired(PermissionError):
+    """
+    Raised by a ContentGuard when the request has no (or invalid) credentials at all.
+
+    Distinct from a plain PermissionError, which signals that the request was authenticated
+    but is not authorized to access the content. The content app maps this exception to an
+    HTTP 401 response and a plain PermissionError to an HTTP 403.
+    """
+
+
 class ContentGuard(MasterModel):
     """
     Defines a named content guard.
@@ -408,6 +418,9 @@ class ContentGuard(MasterModel):
 
         Raises:
             PermissionError: When not authorized.
+            AuthenticationRequired: When no (or invalid) credentials were provided at all. This
+                is a subclass of `PermissionError`, so guards that don't distinguish the two
+                cases can keep raising a plain `PermissionError` and will keep getting a 403.
         """
         raise NotImplementedError()
 
@@ -442,8 +455,11 @@ class RBACContentGuard(ContentGuard, AutoAddObjPermsMixin):
         setattr(view, "action", "download")
         try:
             view.check_permissions(drequest)
+        except (NotAuthenticated, AuthenticationFailed) as e:
+            # No (or invalid) credentials were provided at all -> 401, not 403.
+            raise AuthenticationRequired(e) from e
         except APIException as e:
-            raise PermissionError(e)
+            raise PermissionError(e) from e
 
     class Meta:
         default_related_name = "%(app_label)s_%(model_name)s"
@@ -697,6 +713,7 @@ class CompositeContentGuard(ContentGuard, AutoAddObjPermsMixin):
         Permit if ANY content-guard allows (OR permissions).
         """
         errors = []
+        authentication_required = False
         if not self.guards.all():
             # No guards specified? PASS
             return
@@ -707,12 +724,17 @@ class CompositeContentGuard(ContentGuard, AutoAddObjPermsMixin):
                 detail_guard.permit(request)
                 return  # success on first-pass
             except PermissionError as pe:
+                authentication_required |= isinstance(pe, AuthenticationRequired)
                 guard_error = _("Guard: '{}', HREF: '{}', class: '{}', denial: [{}].").format(
                     detail_guard.name, get_url(detail_guard), type(detail_guard), str(pe)
                 )
                 errors.append(guard_error)
 
         # If we get here - FAIL
+        # Offer the client a chance to authenticate if any guard asked for credentials.
+        if authentication_required:
+            msg = _("Access denied, authentication required. Refusals: {}").format(errors)
+            raise AuthenticationRequired(msg)
         msg = _("Access forbidden. Refusals: {}").format(errors)
         raise PermissionError(msg)
 
