@@ -69,6 +69,8 @@ from .repository import (
     Remote,
     Repository,
     RepositoryContent,
+    RepositoryContentArtifact,
+    RepositoryMembership,
     RepositoryVersion,
     RepositoryVersionContentDetails,
 )
@@ -155,6 +157,8 @@ __all__ = [
     "Remote",
     "Repository",
     "RepositoryContent",
+    "RepositoryContentArtifact",
+    "RepositoryMembership",
     "RepositoryVersion",
     "RepositoryVersionContentDetails",
     "CreatedResource",

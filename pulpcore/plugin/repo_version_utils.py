@@ -38,6 +38,13 @@ def remove_duplicates(repository_version):
         repository_version: The [pulpcore.plugin.models.RepositoryVersion][] to be checked
             and possibly modified.
     """
+    # Unversioned repositories enforce one live unit per path with the RepositoryContentArtifact
+    # slot index (a unique (pulp_domain, repository, relative_path) upsert plus a tombstone
+    # trigger). That gate is atomic and the authority on path collisions, so the unlocked,
+    # content-based dedup here must not run against it: concurrent runs would race and could
+    # remove each other's content, leaving the path with either one or neither unit.
+    if not repository_version.repository.versioned:
+        return
     added_content = repository_version.added(base_version=repository_version.base_version)
     if repository_version.base_version:
         existing_content = repository_version.base_version.content
@@ -83,6 +90,10 @@ def validate_duplicate_content(version):
     Raises:
         RepositoryVersionCreateError: If repo version has duplicate content.
     """
+    # Unversioned repositories enforce one live unit per path with the RepositoryContentArtifact
+    # slot index, so this content-based check is both redundant and racy against it.
+    if not version.repository.versioned:
+        return
     correlation_id = get_guid()
     dup_found = False
     for type_obj in version.repository.CONTENT_TYPES:
@@ -145,6 +156,11 @@ def validate_version_paths(version):
     Raises:
         ValueError: If two artifact relative paths overlap
     """
+    # Unversioned repositories enforce one live unit per path with the RepositoryContentArtifact
+    # slot index. This content-based scan reads the whole membership without a lock, so under the
+    # concurrent, lock-free unversioned write path it races and can see a path transiently twice.
+    if not version.repository.versioned:
+        return
     # Get unique (path, artifact) pairs to allow artifacts shared across content
     content_artifacts = (
         ContentArtifact.objects.filter(content__pk__in=version.content)

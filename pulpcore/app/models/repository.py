@@ -2,6 +2,7 @@
 Repository related Django models.
 """
 
+import itertools
 import logging
 from collections import defaultdict
 from contextlib import suppress
@@ -9,13 +10,15 @@ from gettext import gettext as _
 from os import path
 
 import django
+from asgiref.sync import sync_to_async
 from asyncio_throttle import Throttler
 from django.conf import settings
 from django.contrib.postgres.fields import ArrayField, HStoreField
 from django.core.validators import MinValueValidator
-from django.db import models, transaction
-from django.db.models import F, Func, Q, Value
-from django_lifecycle import AFTER_UPDATE, BEFORE_CREATE, BEFORE_DELETE, hook
+from django.db import connection, models, transaction
+from django.db.models import F, Func, Max, Q, Value
+from django.utils import timezone
+from django_lifecycle import AFTER_UPDATE, BEFORE_CREATE, BEFORE_DELETE, BEFORE_UPDATE, hook
 from rest_framework.exceptions import APIException
 
 from pulpcore.app.loggers import deprecation_logger
@@ -55,6 +58,9 @@ class Repository(MasterModel):
         retain_checkpoints (models.PositiveIntegerField): Number of checkpoint publications to
             keep as checkpoints.
         user_hidden (models.BooleanField): Whether to expose this repo to users via the API
+        versioned (models.BooleanField): Whether the repository tracks its content in repository
+            versions. Unversioned repositories keep their content directly in RepositoryContent.
+            Can only be set on creation.
 
     Relations:
 
@@ -75,6 +81,7 @@ class Repository(MasterModel):
     retain_repo_versions = models.PositiveIntegerField(default=None, null=True)
     retain_checkpoints = models.PositiveIntegerField(default=None, null=True)
     user_hidden = models.BooleanField(default=False)
+    versioned = models.BooleanField(default=True)
     content = models.ManyToManyField(
         "Content", through="RepositoryContent", related_name="repositories"
     )
@@ -84,6 +91,10 @@ class Repository(MasterModel):
     class Meta:
         unique_together = ("name", "pulp_domain")
         verbose_name_plural = "repositories"
+
+    @hook(BEFORE_UPDATE, when="versioned", has_changed=True)
+    def _prevent_versioned_change(self):
+        raise ValueError(_("The 'versioned' field can only be set on repository creation."))
 
     @property
     def disk_size(self):
@@ -136,7 +147,8 @@ class Repository(MasterModel):
             adding = self._state.adding
             super().save(*args, **kwargs)
             if adding:
-                self.create_initial_version()
+                if self.versioned:
+                    self.create_initial_version()
 
                 # lock the repository if it was created from within a running task
                 task_id = Task.current_id()
@@ -176,8 +188,15 @@ class Repository(MasterModel):
                 whose content will be used as the set of content for the new version
 
         Returns:
-            pulpcore.app.models.RepositoryVersion: The Created RepositoryVersion
+            pulpcore.app.models.RepositoryVersion: The Created RepositoryVersion, or a
+                RepositoryMembership for unversioned repositories.
         """
+        if not self.versioned:
+            if base_version:
+                # there are no versions to use as a base
+                raise ValueError(_("Unversioned repositories do not support 'base_version'."))
+            return RepositoryMembership(self, complete=False)
+
         with transaction.atomic():
             latest_version = self.versions.latest()
             if not latest_version.complete:
@@ -308,9 +327,12 @@ class Repository(MasterModel):
             repository (pulpcore.app.models.Repository): to get the latest version of
 
         Returns:
-            pulpcore.app.models.RepositoryVersion: The latest RepositoryVersion
+            pulpcore.app.models.RepositoryVersion: The latest RepositoryVersion, or a
+                RepositoryMembership for unversioned repositories.
 
         """
+        if not self.versioned:
+            return RepositoryMembership(self)
         with suppress(RepositoryVersion.DoesNotExist):
             model = self.versions.complete().latest()
             return model
@@ -323,9 +345,12 @@ class Repository(MasterModel):
             repository (pulpcore.app.models.Repository): to get the latest version of
 
         Returns:
-            pulpcore.app.models.RepositoryVersion: The latest RepositoryVersion
+            pulpcore.app.models.RepositoryVersion: The latest RepositoryVersion, or a
+                RepositoryMembership for unversioned repositories.
 
         """
+        if not self.versioned:
+            return RepositoryMembership(self)
         with suppress(RepositoryVersion.DoesNotExist):
             model = await self.versions.complete().alatest()
             return model
@@ -428,6 +453,20 @@ class Repository(MasterModel):
 
         return self.versions.filter(pk__in=protected_pks)
 
+    def _pull_through_add_unversioned(self, cpk):
+        """
+        Add pull-through content to this unversioned repository within the request.
+
+        This runs in the content app instead of dispatching a task, and takes no lock. If
+        concurrent requests add different content at the same relative path, the repository may
+        end up with either one or neither of them.
+
+        Args:
+            cpk (uuid.UUID): The primary key of the content to add.
+        """
+        with self.new_version() as membership:
+            membership.add_content(Content.objects.filter(pk=cpk))
+
     def pull_through_add_content(self, content_artifact):
         """
         Dispatch a task to add the passed in content_artifact from the content app's pull-through
@@ -437,17 +476,23 @@ class Repository(MasterModel):
         repository. Plugins should overwrite this method if more complex behavior is necessary, i.e.
         adding multiple associated content units in the same task.
 
+        Unversioned repositories add the content immediately, without a task or lock.
+
         Args:
             content_artifact (pulpcore.app.models.ContentArtifact): the content artifact to add
 
         Returns:
-            Optional(Task): Returns the dispatched task or None if nothing was done
+            Optional(Task): Returns the dispatched task or None if nothing was dispatched
         """
         cpk = content_artifact.content_id
         already_present = RepositoryContent.objects.filter(
-            content__pk=cpk, repository=self, version_removed__isnull=True
+            content__pk=cpk, repository=self, version_removed__isnull=True, removed_seq__isnull=True
         )
         if not cpk or already_present.exists():
+            return None
+
+        if not self.versioned:
+            self._pull_through_add_unversioned(cpk)
             return None
 
         from pulpcore.plugin.tasking import aadd_and_remove, dispatch
@@ -458,9 +503,13 @@ class Repository(MasterModel):
     async def async_pull_through_add_content(self, content_artifact):
         cpk = content_artifact.content_id
         already_present = RepositoryContent.objects.filter(
-            content__pk=cpk, repository=self, version_removed__isnull=True
+            content__pk=cpk, repository=self, version_removed__isnull=True, removed_seq__isnull=True
         )
         if not cpk or await already_present.aexists():
+            return None
+
+        if not self.versioned:
+            await sync_to_async(self._pull_through_add_unversioned)(cpk)
             return None
 
         from pulpcore.plugin.tasking import aadd_and_remove, adispatch
@@ -846,16 +895,22 @@ class RepositoryContent(BaseModel):
     Fields:
 
         created (models.DatetimeField): When the association was created.
+        added_seq (models.BigIntegerField): Change sequence number of the add. Set only for
+            content of unversioned repositories.
+        removed_seq (models.BigIntegerField): Change sequence number of the removal. Set only for
+            removed content of unversioned repositories, whose rows are kept as tombstones.
 
     Relations:
 
         content (models.ForeignKey): The associated content.
         repository (models.ForeignKey): The associated repository.
         version_added (models.ForeignKey): The RepositoryVersion which added the referenced
-            Content.
+            Content. Null for content of unversioned repositories.
         version_removed (models.ForeignKey): The RepositoryVersion which removed the referenced
             Content.
     """
+
+    SEQUENCE = "core_repositorycontent_change_seq"
 
     # Content can only be removed once it's no longer referenced by any repository
     content = models.ForeignKey(
@@ -865,7 +920,7 @@ class RepositoryContent(BaseModel):
     # version_added and version_removed need to be properly handled in _squash before the version
     # can be deleted
     version_added = models.ForeignKey(
-        "RepositoryVersion", related_name="added_memberships", on_delete=models.RESTRICT
+        "RepositoryVersion", null=True, related_name="added_memberships", on_delete=models.RESTRICT
     )
     version_removed = models.ForeignKey(
         "RepositoryVersion",
@@ -873,12 +928,105 @@ class RepositoryContent(BaseModel):
         related_name="removed_memberships",
         on_delete=models.RESTRICT,
     )
+    added_seq = models.BigIntegerField(null=True)
+    removed_seq = models.BigIntegerField(null=True)
 
     class Meta:
         unique_together = (
             ("repository", "content", "version_added"),
             ("repository", "content", "version_removed"),
         )
+        constraints = [
+            # prevents duplicate memberships in unversioned repositories, tombstones excluded
+            models.UniqueConstraint(
+                fields=["repository", "content"],
+                condition=Q(version_added__isnull=True, removed_seq__isnull=True),
+                name="unique_unversioned_repository_content",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["repository", "added_seq"],
+                condition=Q(added_seq__isnull=False),
+                name="core_rc_added_seq_idx",
+            ),
+            models.Index(
+                fields=["repository", "removed_seq"],
+                condition=Q(removed_seq__isnull=False),
+                name="core_rc_removed_seq_idx",
+            ),
+        ]
+
+
+class RepositoryContentArtifact(BaseModel):
+    """
+    The current-state path index of an unversioned repository.
+
+    A live-only (no tombstones) index of the content an unversioned repository serves right now,
+    maintained incrementally on the unversioned write path. It plays two roles with one structure:
+
+    * **File (leaf) rows** (``is_dir=False``) key the content at a path. The partial-free
+      ``UNIQUE (pulp_domain, repository, relative_path)`` is the write serialization point that
+      keeps one live unit per path (concurrent adds at a path contend per-path, last writer wins),
+      and the point-probe that makes a no-match path lookup O(1) instead of an instance-wide scan.
+    * **Directory rows** (``is_dir=True``) carry ``child_count`` as a refcount of their direct
+      children, so a directory listing is one equality scan on ``(repository, parent_dir)`` —
+      O(children), not O(repo) — returning the immediate children with metadata inline.
+
+    All invariant maintenance (the displaced-content tombstone in RepositoryContent and the
+    directory refcounting) is enforced by PL/pgSQL triggers on this table, so no writer can leave
+    it inconsistent. See the migrations installing those triggers.
+
+    Fields:
+
+        relative_path (models.TextField): Full path of the entry within the repository.
+        parent_dir (models.TextField): Immediate parent directory, with a trailing slash; the
+            empty string for entries at the root.
+        child_name (models.TextField): The entry's name within ``parent_dir``; a trailing slash
+            when ``is_dir``.
+        is_dir (models.BooleanField): Whether the row is a directory (True) or a file (False).
+        size (models.BigIntegerField): File size in bytes, when known; null for directories and
+            on-demand files of unknown size.
+        last_modified (models.DateTimeField): The newest contributing change; for a directory the
+            maximum over its children.
+        child_count (models.PositiveIntegerField): Directory rows only: number of direct children.
+
+    Relations:
+
+        repository (models.ForeignKey): The unversioned repository this entry belongs to.
+        pulp_domain (models.ForeignKey): The domain the entry is a part of.
+        content_artifact (models.ForeignKey): The content artifact served at this path; null for
+            directory rows.
+    """
+
+    repository = models.ForeignKey(
+        "Repository", on_delete=models.CASCADE, related_name="content_paths"
+    )
+    pulp_domain = models.ForeignKey("Domain", default=get_domain_pk, on_delete=models.PROTECT)
+    content_artifact = models.ForeignKey(
+        "ContentArtifact", null=True, on_delete=models.CASCADE, related_name="+"
+    )
+    relative_path = models.TextField()
+    parent_dir = models.TextField()
+    child_name = models.TextField()
+    is_dir = models.BooleanField(default=False)
+    size = models.BigIntegerField(null=True)
+    last_modified = models.DateTimeField(null=True)
+    child_count = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["pulp_domain", "repository", "relative_path"],
+                name="unique_repository_content_artifact_path",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["repository", "parent_dir"],
+                name="core_rca_parent_dir_idx",
+            ),
+        ]
 
 
 class RepositoryVersionQuerySet(models.QuerySet):
@@ -1604,3 +1752,325 @@ class RepositoryVersionContentDetails(models.Model):
         return full_url
 
     content_href = property(get_content_href)
+
+
+# Number of pks processed per batch in RepositoryMembership writes. Bounds peak memory to
+# O(batch) model instances (rather than O(len(content)) for a conversion from a large base
+# version), and keeps every ``content_id IN (...)`` lookup under PostgreSQL's 65535-parameter
+# per-statement limit. Mirrors RepositoryVersion.add_content's REPOSITORY_CONTENT_BATCH_SIZE.
+MEMBERSHIP_BATCH_SIZE = 2000
+
+
+def _batched(iterable, size):
+    """Yield successive lists of at most ``size`` items from ``iterable``."""
+    iterator = iter(iterable)
+    while batch := list(itertools.islice(iterator, size)):
+        yield batch
+
+
+def _next_change_seq():
+    """Return the next change sequence number for unversioned repository content."""
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT nextval(%s)", [RepositoryContent.SEQUENCE])
+        return cursor.fetchone()[0]
+
+
+def _split_path(relative_path):
+    """
+    Split a content artifact's relative path into its parent directory and child name.
+
+    The parent directory keeps a trailing slash and is the empty string for a path at the root.
+
+    Args:
+        relative_path (str): The full path of a file within a repository.
+
+    Returns:
+        tuple: ``(parent_dir, child_name)``.
+    """
+    parent_dir, _, child_name = relative_path.rpartition("/")
+    if parent_dir:
+        parent_dir += "/"
+    return parent_dir, child_name
+
+
+class RepositoryMembership:
+    """
+    The content of an unversioned repository, exposed through the RepositoryVersion interface.
+
+    Returned by `Repository.new_version()` and `Repository.latest_version()` for repositories with
+    `versioned=False`, so code written against repository versions keeps working. Content is stored
+    as RepositoryContent rows without versions. Changes are written immediately and are not rolled
+    back if the operation fails. Each add or removal is stamped with a change sequence number, and
+    removed rows are kept as tombstones. Tombstones are never cleaned up: a cleanup must keep the
+    rows needed to read the content at the sequence numbers of existing publications.
+
+    `added()` and `removed()` report the changes made through this instance. An instance created
+    with a sequence number is read-only and holds the content as it was after that change.
+
+    No repository lock is taken. One live unit per path is instead enforced by the
+    `RepositoryContentArtifact` path index: adds upsert a leaf row keyed by
+    `(pulp_domain, repository, relative_path)` with `INSERT ... ON CONFLICT DO UPDATE`, so
+    concurrent adds at the same path serialize on that unique index and the last writer wins. A
+    slot-table trigger tombstones the displaced content's `RepositoryContent` row (unless the
+    content is still live at another path), so correctness does not depend on the caller.
+    # todo: collision with the latest commit
+    Concurrent changes of the same content may also leave unused sequence numbers.
+    """
+
+    # Needed only for compatibility with RepositoryVersion
+    DoesNotExist = RepositoryVersion.DoesNotExist
+    base_version = None
+    pulp_created = None
+
+    def __init__(self, repository, complete=True, exclude=(), include=(), seq=None):
+        self.repository = repository
+        # False means writable, True means read-only
+        self.complete = complete
+        self._exclude = set(exclude)
+        self._include = set(include)
+        self._seq = seq
+        self._added = set()
+        self._removed = set()
+
+    def __str__(self):
+        return "<Repository: {}; unversioned>".format(self.repository.name)
+
+    ### Reads ###
+
+    def _content_relationships(self):
+        if self._seq is not None:
+            return self._rows_at(self._seq)
+        return RepositoryContent.objects.filter(
+            repository_id=self.repository.pk, version_added__isnull=True, removed_seq__isnull=True
+        )
+
+    def get_content(self, content_qs=None):
+        if content_qs is None:
+            content_qs = Content.objects
+        content_qs = content_qs.filter(
+            Q(pk__in=self._content_relationships().values("content_id")) | Q(pk__in=self._include)
+        )
+        if self._exclude:
+            content_qs = content_qs.exclude(pk__in=self._exclude)
+        return content_qs
+
+    @property
+    def content(self):
+        return self.get_content()
+
+    def contains(self, content):
+        return self._content_relationships().filter(content_id=content.pk).exists()
+
+    def added(self, base_version=None):
+        return Content.objects.filter(pk__in=self._added)
+
+    def removed(self, base_version=None):
+        return Content.objects.filter(pk__in=self._removed)
+
+    def previous(self):
+        return RepositoryMembership(self.repository, exclude=self._added, include=self._removed)
+
+    ### Changes ###
+
+    def _rows(self):
+        # All rows of this repository, tombstones included
+        return RepositoryContent.objects.filter(
+            repository_id=self.repository.pk, version_added__isnull=True
+        )
+
+    def _rows_at(self, seq):
+        # Rows that were present after the change with sequence number seq
+        return self._rows().filter(
+            Q(removed_seq__isnull=True) | Q(removed_seq__gt=seq), added_seq__lte=seq
+        )
+
+    @property
+    def seq(self):
+        """
+        The sequence number of the latest change, or 0 if there was none.
+
+        For an instance created with a sequence number, that number. Store it, e.g. on a
+        publication, to read the content at it or to ask for `changes_since()` later.
+        """
+        if self._seq is not None:
+            return self._seq
+        latest = self._rows().aggregate(added=Max("added_seq"), removed=Max("removed_seq"))
+        return max(latest["added"] or 0, latest["removed"] or 0)
+
+    def changes_since(self, seq):
+        """
+        Return the content added and removed since the change with sequence number seq.
+
+        Content present at seq and now is not reported, even if it was removed and added again in
+        between. A change whose sequence number was taken before `seq` was read may be written after
+        it, and is then missing from the changes since that `seq`.
+
+        Args:
+            seq (int): A sequence number returned by `seq`.
+
+        Returns:
+            tuple: The added and the removed Content querysets.
+        """
+        now = self._content_relationships().values("content_id")
+        then = self._rows_at(seq).values("content_id")
+        added = Content.objects.filter(
+            pk__in=self._content_relationships().filter(added_seq__gt=seq).values("content_id")
+        ).exclude(pk__in=then)
+        removed = Content.objects.filter(
+            pk__in=self._rows_at(seq).filter(removed_seq__gt=seq).values("content_id")
+        ).exclude(pk__in=now)
+        return added, removed
+
+    ### Checks ###
+
+    def _check_mutable(self, content):
+        assert issubclass(content.model, Content)
+        if self.complete:
+            raise ResourceImmutableError(self)
+        assert (
+            not Content.objects.filter(pk__in=content)
+            .exclude(pulp_domain_id=get_domain_pk())
+            .exists()
+        )
+
+    # todo: collision with the latest commit
+    def _check_content_types(self, pks):
+        repository = self.repository.cast()
+        content_types_supported = set(ctype.get_pulp_type() for ctype in repository.CONTENT_TYPES)
+        content_types_seen = set()
+        # Batch so a conversion from a large base version stays under the 65535-parameter limit.
+        for batch in _batched(pks, MEMBERSHIP_BATCH_SIZE):
+            content_types_seen.update(
+                Content.objects.filter(pk__in=batch).values_list("pulp_type", flat=True).distinct()
+            )
+        unsupported_types = content_types_seen - content_types_supported
+        if unsupported_types:
+            raise ValueError(_("Saw unsupported content types {}").format(unsupported_types))
+
+    ### Writes ###
+
+    # todo: collision with the latest commit
+    def add_content(self, content):
+        self._check_mutable(content)
+        pks = set(content.values_list("pk", flat=True))
+        existing = set()
+        # Batch the "already present?" lookup so a conversion from a large base version does not
+        # send millions of bind parameters in one statement (PostgreSQL caps them at 65535).
+        for batch in _batched(pks, MEMBERSHIP_BATCH_SIZE):
+            existing.update(
+                self._content_relationships()
+                .filter(content_id__in=batch)
+                .values_list("content_id", flat=True)
+            )
+        to_add = pks - existing
+        self._check_content_types(to_add)
+        if not to_add:
+            return
+        seq = _next_change_seq()
+        # Sort so concurrent inserts take row locks in a consistent order, and process in bounded
+        # batches so peak memory stays O(batch) model instances rather than O(len(to_add)).
+        ordered_pks = sorted(to_add)
+        for start in range(0, len(ordered_pks), MEMBERSHIP_BATCH_SIZE):
+            chunk = ordered_pks[start : start + MEMBERSHIP_BATCH_SIZE]
+            RepositoryContent.objects.bulk_create(
+                [
+                    RepositoryContent(repository=self.repository, content_id=pk, added_seq=seq)
+                    for pk in chunk
+                ],
+                ignore_conflicts=True,
+                batch_size=MEMBERSHIP_BATCH_SIZE,
+            )
+            self._write_leaf_rows(chunk)
+        # Content removed and re-added through this instance is unchanged
+        self._added |= to_add - self._removed
+        self._removed -= to_add
+
+    # todo: collision with the latest commit
+    def remove_content(self, content):
+        self._check_mutable(content)
+        rows = self._content_relationships().filter(content_id__in=content)
+        removed = set(rows.values_list("content_id", flat=True))
+        if not removed:
+            return
+        # Removed rows are kept as tombstones so the removal shows up in changes. ``rows`` already
+        # selects exactly the live relations being removed, so tombstone them directly rather than
+        # re-filtering by the (potentially huge) ``removed`` set.
+        rows.update(removed_seq=_next_change_seq())
+        self._delete_leaf_rows(removed)
+        # Content added and removed again through this instance is unchanged
+        self._removed |= removed - self._added
+        self._added -= removed
+
+    def _write_leaf_rows(self, content_pks):
+        """
+        Upsert a file (leaf) row in the path index for each content artifact of the given content.
+
+        The unique ``(pulp_domain, repository, relative_path)`` is the serialization point: a
+        concurrent add at the same path resolves to the last writer via ``ON CONFLICT DO UPDATE``.
+        A displaced content is tombstoned by the slot-table trigger, not here.
+        """
+        content_artifacts = ContentArtifact.objects.filter(
+            content_id__in=content_pks
+        ).select_related("artifact")
+        domain_id = self.repository.pulp_domain_id
+        now = timezone.now()
+        rows = []
+        for content_artifact in content_artifacts:
+            parent_dir, child_name = _split_path(content_artifact.relative_path)
+            rows.append(
+                RepositoryContentArtifact(
+                    repository_id=self.repository.pk,
+                    pulp_domain_id=domain_id,
+                    content_artifact=content_artifact,
+                    relative_path=content_artifact.relative_path,
+                    parent_dir=parent_dir,
+                    child_name=child_name,
+                    is_dir=False,
+                    size=content_artifact.artifact.size if content_artifact.artifact_id else None,
+                    last_modified=now,
+                )
+            )
+        if rows:
+            RepositoryContentArtifact.objects.bulk_create(
+                rows,
+                update_conflicts=True,
+                unique_fields=["pulp_domain", "repository", "relative_path"],
+                update_fields=["content_artifact", "size", "last_modified"],
+            )
+
+    def _delete_leaf_rows(self, content_pks):
+        """Delete the file (leaf) rows in the path index for the given content's artifacts."""
+        # Batch so a large removal stays under the 65535-parameter limit.
+        for batch in _batched(content_pks, MEMBERSHIP_BATCH_SIZE):
+            RepositoryContentArtifact.objects.filter(
+                repository_id=self.repository.pk,
+                is_dir=False,
+                content_artifact__content_id__in=batch,
+            ).delete()
+
+    def set_content(self, content):
+        assert issubclass(content.model, Content)
+        self.remove_content(self.content.exclude(pk__in=content))
+        self.add_content(content.exclude(pk__in=self.content))
+
+    ### Operation lifecycle ###
+
+    def __enter__(self):
+        if self.complete:
+            raise RuntimeError(_("This repository content is complete. It cannot be modified."))
+        repository = self.repository.cast()
+        repository.initialize_new_version(self)
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        try:
+            if not exc_value:
+                repository = self.repository.cast()
+                repository.finalize_new_version(self)
+                if self._added or self._removed:
+                    repository.on_new_version(self)
+        finally:
+            # Changes are already written and are kept on failure, so the cache is stale either way
+            self.complete = True
+            if self._added or self._removed:
+                self.repository.invalidate_cache()
