@@ -38,6 +38,9 @@ pulpcore & pulp-file functional tests require both client bindings to be install
 
 **Always** use the `oci-env` to run the functional and unit tests.
 
+The pytest plugin can import storage helpers before DjangoDynaconf installs its settings
+object. Resolve Django settings at call time in those helpers so test overrides apply.
+
 ## Modifying template_config.yml
 
 Use the `plugin-template` tool after any changes made to `template_config.yml`.
