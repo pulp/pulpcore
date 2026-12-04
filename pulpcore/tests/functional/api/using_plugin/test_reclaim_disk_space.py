@@ -1,6 +1,6 @@
 """Tests that perform actions over reclaim disk space."""
 
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 
 import pytest
 
@@ -14,6 +14,7 @@ def test_reclaim_immediate_content(
     file_bindings,
     file_repo,
     file_remote_ssl_factory,
+    file_fixture_server_ssl,
     basic_manifest_path,
     monitor_task,
 ):
@@ -29,6 +30,11 @@ def test_reclaim_immediate_content(
         file_repo.pulp_href, repository_sync_data
     )
     monitor_task(sync_response.task)
+    repo = file_bindings.RepositoriesFileApi.read(file_repo.pulp_href)
+    contents = file_bindings.ContentFilesApi.list(
+        repository_version=repo.latest_version_href
+    ).results
+    assert contents
 
     # reclaim disk space
     reclaim_response = pulpcore_bindings.RepositoriesReclaimSpaceApi.reclaim(
@@ -36,23 +42,24 @@ def test_reclaim_immediate_content(
     )
     monitor_task(reclaim_response.task)
 
-    # assert no artifacts left
-    expected_files = list(get_files_in_manifest(remote.url))
-    for f in expected_files:
-        artifacts = pulpcore_bindings.ArtifactsApi.list(sha256=f[1]).count
-        assert artifacts == 0
+    # The content remains in the repository after its files are reclaimed.
+    for content in contents:
+        assert file_bindings.ContentFilesApi.read(content.pulp_href).pulp_href == content.pulp_href
 
     # sync repo again
+    file_fixture_server_ssl.requests_record.clear()
     repository_sync_data = FileRepositorySyncURL(remote=remote.pulp_href)
     sync_response = file_bindings.RepositoriesFileApi.sync(
         file_repo.pulp_href, repository_sync_data
     )
     monitor_task(sync_response.task)
 
-    # assert re-sync populated missing artifacts
-    for f in expected_files:
-        artifacts = pulpcore_bindings.ArtifactsApi.list(sha256=f[1]).count
-        assert artifacts == 1
+    # Assert re-sync downloaded the missing files again.
+    requested_paths = {request.path for request in file_fixture_server_ssl.requests_record}
+    expected_paths = {
+        urljoin(urlsplit(remote.url).path, content.relative_path) for content in contents
+    }
+    assert expected_paths <= requested_paths
 
 
 @pytest.mark.parallel
@@ -61,6 +68,7 @@ def test_reclaim_with_version_keeplist(
     file_bindings,
     file_repo,
     file_remote_ssl_factory,
+    file_fixture_server_ssl,
     basic_manifest_path,
     monitor_task,
 ):
@@ -93,15 +101,58 @@ def test_reclaim_with_version_keeplist(
     )
     task = monitor_task(response.task)
 
-    # Only the artifact absent from both kept versions can be reclaimed.
-    for path, sha256, *_ in get_files_in_manifest(remote.url):
-        assert pulpcore_bindings.ArtifactsApi.list(sha256=sha256).count == (
-            0 if path == removed.relative_path else 1
-        )
     report = next(
         report for report in task.progress_reports if report.code == "reclaim-space.artifact"
     )
     assert (report.total, report.done, report.state) == (1, 1, "completed")
+
+    # Only the file absent from both kept versions must be downloaded again.
+    file_fixture_server_ssl.requests_record.clear()
+    monitor_task(
+        file_bindings.RepositoriesFileApi.sync(repo.pulp_href, {"remote": remote.pulp_href}).task
+    )
+    requested_paths = {request.path for request in file_fixture_server_ssl.requests_record}
+    content_paths = {
+        urljoin(urlsplit(remote.url).path, content.relative_path) for content in contents
+    }
+    assert requested_paths & content_paths == {
+        urljoin(urlsplit(remote.url).path, removed.relative_path)
+    }
+
+
+@pytest.mark.parallel
+def test_reclaim_keeps_uploaded_content(
+    pulpcore_bindings,
+    file_bindings,
+    file_repo_with_auto_publish,
+    file_distribution_factory,
+    distribution_base_url,
+    tmp_path,
+    monitor_task,
+):
+    """Uploaded content without a remote remains available after reclaim."""
+    # Uploaded content has no remote artifact from which it can be downloaded again.
+    path = tmp_path / "uploaded.txt"
+    path.write_text("uploaded content")
+    content = file_bindings.ContentFilesApi.upload(relative_path=path.name, file=str(path))
+    monitor_task(
+        file_bindings.RepositoriesFileApi.modify(
+            file_repo_with_auto_publish.pulp_href, {"add_content_units": [content.pulp_href]}
+        ).task
+    )
+    distribution = file_distribution_factory(repository=file_repo_with_auto_publish.pulp_href)
+
+    response = pulpcore_bindings.RepositoriesReclaimSpaceApi.reclaim(
+        {"repo_hrefs": [file_repo_with_auto_publish.pulp_href]}
+    )
+    task = monitor_task(response.task)
+    report = next(
+        report for report in task.progress_reports if report.code == "reclaim-space.artifact"
+    )
+    # No artifacts are eligible, and the upload remains available to clients.
+    assert (report.total, report.done, report.state) == (0, 0, "completed")
+    url = urljoin(distribution_base_url(distribution.base_url), path.name)
+    assert download_file(url).body == path.read_bytes()
 
 
 @pytest.fixture
@@ -133,6 +184,7 @@ def sync_repository_distribution(
 def test_reclaim_on_demand_content(
     distribution_base_url,
     pulpcore_bindings,
+    file_fixture_server_ssl,
     sync_repository_distribution,
     monitor_task,
 ):
@@ -144,11 +196,14 @@ def test_reclaim_on_demand_content(
 
     distribution_base_url = distribution_base_url(distribution.base_url)
     content = get_files_in_manifest(urljoin(distribution_base_url, "PULP_MANIFEST")).pop()
-    download_file(urljoin(distribution_base_url, content[0]))
-
-    expected_files = get_files_in_manifest(remote.url)
-    artifact_sha256 = get_file_by_path(content[0], expected_files)[1]
-    assert 1 == pulpcore_bindings.ArtifactsApi.list(sha256=artifact_sha256).count
+    origin_path = urljoin(urlsplit(remote.url).path, content[0])
+    before = count_requests(file_fixture_server_ssl, origin_path)
+    url = urljoin(distribution_base_url, content[0])
+    original = download_file(url).body
+    first_download = count_requests(file_fixture_server_ssl, origin_path)
+    assert first_download > before
+    assert download_file(url).body == original
+    assert count_requests(file_fixture_server_ssl, origin_path) == first_download
 
     # reclaim disk space
     reclaim_response = pulpcore_bindings.RepositoriesReclaimSpaceApi.reclaim(
@@ -156,43 +211,43 @@ def test_reclaim_on_demand_content(
     )
     monitor_task(reclaim_response.task)
 
-    assert 0 == pulpcore_bindings.ArtifactsApi.list(sha256=artifact_sha256).count
-
-    download_file(urljoin(distribution_base_url, content[0]))
-
-    assert 1 == pulpcore_bindings.ArtifactsApi.list(sha256=artifact_sha256).count
+    assert download_file(url).body == original
+    after_reclaim = count_requests(file_fixture_server_ssl, origin_path)
+    assert after_reclaim > first_download
+    assert download_file(url).body == original
+    assert count_requests(file_fixture_server_ssl, origin_path) == after_reclaim
 
 
 @pytest.mark.parallel
 def test_immediate_reclaim_becomes_on_demand(
     distribution_base_url,
     pulpcore_bindings,
+    file_fixture_server_ssl,
     sync_repository_distribution,
     monitor_task,
 ):
     """Tests if immediate content becomes like on_demand content after reclaim."""
     repo, remote, distribution = sync_repository_distribution()
 
-    artifacts_before_reclaim = pulpcore_bindings.ArtifactsApi.list().count
-    assert artifacts_before_reclaim > 0
-
     distribution_base_url = distribution_base_url(distribution.base_url)
     content = get_files_in_manifest(urljoin(distribution_base_url, "PULP_MANIFEST")).pop()
+    origin_path = urljoin(urlsplit(remote.url).path, content[0])
+    before = count_requests(file_fixture_server_ssl, origin_path)
     # Populate cache
-    download_file(urljoin(distribution_base_url, content[0]))
+    url = urljoin(distribution_base_url, content[0])
+    original = download_file(url).body
+    assert count_requests(file_fixture_server_ssl, origin_path) == before
 
     reclaim_response = pulpcore_bindings.RepositoriesReclaimSpaceApi.reclaim(
         {"repo_hrefs": [repo.pulp_href]}
     )
     monitor_task(reclaim_response.task)
 
-    expected_files = get_files_in_manifest(remote.url)
-    artifact_sha256 = get_file_by_path(content[0], expected_files)[1]
-    assert 0 == pulpcore_bindings.ArtifactsApi.list(sha256=artifact_sha256).count
-
-    download_file(urljoin(distribution_base_url, content[0]))
-
-    assert 1 == pulpcore_bindings.ArtifactsApi.list(sha256=artifact_sha256).count
+    assert download_file(url).body == original
+    after_reclaim = count_requests(file_fixture_server_ssl, origin_path)
+    assert after_reclaim > before
+    assert download_file(url).body == original
+    assert count_requests(file_fixture_server_ssl, origin_path) == after_reclaim
 
 
 def test_specified_all_repos(
@@ -213,8 +268,5 @@ def test_specified_all_repos(
     assert set(repos) == set(repos_locked)
 
 
-def get_file_by_path(path, files):
-    try:
-        return next(filter(lambda x: x[0] == path, files))
-    except StopIteration:
-        pytest.fail(f"Could not find a file with the path {path}")
+def count_requests(server, path):
+    return sum(request.path == path for request in server.requests_record)
