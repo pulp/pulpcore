@@ -1706,7 +1706,8 @@ class RepositoryMembership:
     `repo_key_fields` and the plugin removes repository duplicates, the repository may end up with
     either one or neither of them. A possible fix is a partial unique index on the repository and
     a key of the `repo_key_fields` values, with adds done as `INSERT ... ON CONFLICT DO UPDATE`,
-    so the last add wins.
+    so the last add wins. Concurrent changes of the same content may also leave unused sequence
+    numbers.
     """
 
     # Needed only for compatibility with RepositoryVersion
@@ -1825,10 +1826,10 @@ class RepositoryMembership:
             .exists()
         )
 
-    def _check_content_types(self, pks):
+    def _check_content_types(self, content):
         repository = self.repository.cast()
         content_types_seen = set(
-            Content.objects.filter(pk__in=pks).values_list("pulp_type", flat=True).distinct()
+            Content.objects.filter(pk__in=content).values_list("pulp_type", flat=True).distinct()
         )
         content_types_supported = set(ctype.get_pulp_type() for ctype in repository.CONTENT_TYPES)
         unsupported_types = content_types_seen - content_types_supported
@@ -1839,16 +1840,12 @@ class RepositoryMembership:
 
     def add_content(self, content):
         self._check_mutable(content)
-        pks = set(content.values_list("pk", flat=True))
-        existing = set(
-            self._content_relationships()
-            .filter(content_id__in=pks)
-            .values_list("content_id", flat=True)
-        )
-        to_add = pks - existing
-        self._check_content_types(to_add)
+        # Subqueries, so neither the given pks nor the whole repository content are sent or loaded
+        new_content = content.exclude(pk__in=self._content_relationships().values("content_id"))
+        to_add = set(new_content.values_list("pk", flat=True))
         if not to_add:
             return
+        self._check_content_types(new_content)
         seq = _next_change_seq()
         RepositoryContent.objects.bulk_create(
             [
@@ -1864,11 +1861,13 @@ class RepositoryMembership:
     def remove_content(self, content):
         self._check_mutable(content)
         rows = self._content_relationships().filter(content_id__in=content)
-        removed = set(rows.values_list("content_id", flat=True))
-        if not removed:
+        if not rows.exists():
             return
+        seq = _next_change_seq()
         # Removed rows are kept as tombstones so the removal shows up in changes
-        rows.filter(content_id__in=removed).update(removed_seq=_next_change_seq())
+        rows.update(removed_seq=seq)
+        # Each call has its own seq, so these are exactly the rows tombstoned above
+        removed = set(self._rows().filter(removed_seq=seq).values_list("content_id", flat=True))
         # Content added and removed again through this instance is unchanged
         self._removed |= removed - self._added
         self._added -= removed

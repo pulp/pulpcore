@@ -390,6 +390,7 @@ class Handler:
                     "pulp_domain",
                     "publication__repository_version",
                     "publication__repository_version__repository",
+                    "publication__unversioned_repository",
                 )
                 .defer(
                     "repository_version__content_ids",
