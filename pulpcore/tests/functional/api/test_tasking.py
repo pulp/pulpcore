@@ -1,5 +1,6 @@
 """Tests related to the tasking system."""
 
+import hashlib
 import json
 import time
 from contextlib import contextmanager
@@ -49,6 +50,32 @@ def test_profiling_task_using_header(gen_user, pulpcore_bindings, monitor_task, 
         assert "memory_profile" in profile_artifacts_urls
     else:
         assert "memory_profile" not in profile_artifacts_urls
+
+
+@pytest.mark.parallel
+def test_profile_artifacts_use_task_domain(
+    domain_factory, pulpcore_bindings, monitor_task, pulp_settings, bindings_cfg
+):
+    if "memory" not in pulp_settings.TASK_DIAGNOSTICS:
+        pytest.skip("Memory diagnostics not enabled")
+    domain = domain_factory()
+    task = monitor_task(
+        pulpcore_bindings.OrphansCleanupApi.cleanup(
+            {"orphan_protection_time": 10000},
+            pulp_domain=domain.name,
+            x_task_diagnostics=["memory"],
+        ).task
+    )
+    for _ in range(30):
+        urls = pulpcore_bindings.TasksApi.profile_artifacts(task.pulp_href).urls
+        if "memory_profile" in urls:
+            break
+        time.sleep(1)
+    assert "memory_profile" in urls
+    digest = hashlib.sha256(
+        download_file(urljoin(bindings_cfg.host, urls["memory_profile"])).body
+    ).hexdigest()
+    assert pulpcore_bindings.ArtifactsApi.list(sha256=digest, pulp_domain=domain.name).count == 1
 
 
 @pytest.mark.parallel
