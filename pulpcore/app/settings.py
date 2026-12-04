@@ -651,6 +651,22 @@ def forbidden_checksums_hook(settings):
     }
 
 
+def storage_backend_compatibility_hook(settings):
+    """Resolve historical default-storage paths to Pulp's current implementations."""
+    from pulpcore.app.storage_backends import DOMAIN_STORAGE_BACKENDS, LEGACY_BACKENDS
+
+    storages = settings.STORAGES
+    default = storages.get("default", {})
+    backend = default.get("BACKEND")
+    kind = LEGACY_BACKENDS.get(backend)
+    if kind is None or DOMAIN_STORAGE_BACKENDS[kind] == backend:
+        return {}
+
+    return {
+        "STORAGES": {**storages, "default": {**default, "BACKEND": DOMAIN_STORAGE_BACKENDS[kind]}}
+    }
+
+
 def validate_db_encryption_key_hook(settings):
     if Path(sys.argv[0]).name in ["pytest", "sphinx-build"] or (
         len(sys.argv) >= 2 and sys.argv[1] in ["collectstatic", "openapi"]
@@ -697,6 +713,7 @@ settings = DjangoDynaconf(
         enable_v4_hook,
         api_root_hook,
         forbidden_checksums_hook,
+        storage_backend_compatibility_hook,
         validate_db_encryption_key_hook,
     ),
     dynaboxify=False,
