@@ -1,5 +1,6 @@
 from logging import getLogger
 
+from django.db.models import F, Func
 from django.db.models.deletion import ProtectedError
 
 from pulpcore.app.models import (
@@ -43,41 +44,33 @@ def reclaim_space(repo_pks, keeplist_rv_pks=None, force=False, **kwargs):
     )
 
     if keeplist_rv_pks:
-        rv_qs = RepositoryVersion.objects.filter(pk__in=keeplist_rv_pks)
-        rv_content = Content.objects.none()
-        for rv in rv_qs.iterator():
-            rv_content |= rv.content
+        rv_content = (
+            RepositoryVersion.objects.filter(pk__in=keeplist_rv_pks)
+            .annotate(content_pk=Func(F("content_ids"), function="unnest"))
+            .values("content_pk")
+        )
         c_reclaim_qs = c_reclaim_qs.exclude(pk__in=rv_content)
 
-    content_distinct = c_reclaim_qs.distinct("pulp_type")
-    unprotected = []
-    for content in content_distinct:
-        if not content.cast().PROTECTED_FROM_RECLAIM:
-            unprotected.append(content.pulp_type)
+    content_types = c_reclaim_qs.order_by().values_list("pulp_type", flat=True).distinct()
+    unprotected = [
+        pulp_type
+        for pulp_type in content_types
+        if not Content.get_model_for_pulp_type(pulp_type).PROTECTED_FROM_RECLAIM
+    ]
 
-    ca_qs = ContentArtifact.objects.select_related("content", "artifact").filter(
-        content__in=c_reclaim_qs.values("pk"), artifact__isnull=False
+    ca_qs = ContentArtifact.objects.filter(
+        content__in=c_reclaim_qs.values("pk"),
+        content__pulp_type__in=unprotected,
+        artifact__isnull=False,
     )
     if not force:
         ca_qs = ca_qs.filter(remoteartifact__isnull=False)
-    artifact_pks = set()
-    ca_to_update = []
-    for ca in ca_qs.iterator():
-        if ca.content.pulp_type in unprotected:
-            artifact_pks.add(ca.artifact.pk)
-            ca.artifact = None
-            ca_to_update.append(ca)
-
-    ContentArtifact.objects.bulk_update(objs=ca_to_update, fields=["artifact"], batch_size=1000)
-
-    # Process artifacts in batches
+    artifact_pks = ca_qs.order_by().values_list("artifact_id", flat=True).distinct()
     batch_size = 1000
-    artifact_pks_list = list(artifact_pks)
-    num_batches = (len(artifact_pks_list) // batch_size) + 1
 
     progress_bar = ProgressReport(
         message="Reclaim disk space",
-        total=len(artifact_pks_list),
+        total=artifact_pks.count(),
         code="reclaim-space.artifact",
         done=0,
         state="running",
@@ -86,10 +79,18 @@ def reclaim_space(repo_pks, keeplist_rv_pks=None, force=False, **kwargs):
 
     counter = 0
     interval = 100
-    for i in range(num_batches):
-        start = i * batch_size
-        end = start + batch_size
-        artifacts_to_delete = Artifact.objects.filter(pk__in=artifact_pks_list[start:end])
+    # Process artifacts in batches
+    last_pk = None
+    while True:
+        batch = artifact_pks
+        if last_pk is not None:
+            batch = batch.filter(artifact_id__gt=last_pk)
+        batch = list(batch.order_by("artifact_id")[:batch_size])
+        if not batch:
+            break
+        last_pk = batch[-1]
+        ca_qs.filter(artifact_id__in=batch).update(artifact=None)
+        artifacts_to_delete = Artifact.objects.filter(pk__in=batch)
 
         for artifact in artifacts_to_delete.iterator():
             try:

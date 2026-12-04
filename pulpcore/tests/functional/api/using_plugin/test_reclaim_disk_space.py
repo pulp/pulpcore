@@ -55,6 +55,82 @@ def test_reclaim_immediate_content(
         assert artifacts == 1
 
 
+@pytest.mark.parallel
+def test_reclaim_with_version_keeplist(
+    pulpcore_bindings,
+    file_bindings,
+    file_repo,
+    file_remote_ssl_factory,
+    basic_manifest_path,
+    monitor_task,
+):
+    """Keep artifacts in selected versions while reclaiming removed content."""
+    remote = file_remote_ssl_factory(manifest_path=basic_manifest_path, policy="immediate")
+    monitor_task(
+        file_bindings.RepositoriesFileApi.sync(
+            file_repo.pulp_href, {"remote": remote.pulp_href}
+        ).task
+    )
+    repo = file_bindings.RepositoriesFileApi.read(file_repo.pulp_href)
+    contents = file_bindings.ContentFilesApi.list(
+        repository_version=repo.latest_version_href
+    ).results
+    # The removed content remains in the earlier version but not the latest version.
+    removed = contents[0]
+    monitor_task(
+        file_bindings.RepositoriesFileApi.modify(
+            repo.pulp_href, {"remove_content_units": [removed.pulp_href]}
+        ).task
+    )
+    repo = file_bindings.RepositoriesFileApi.read(file_repo.pulp_href)
+
+    # Keep the latest version and the empty initial version.
+    response = pulpcore_bindings.RepositoriesReclaimSpaceApi.reclaim(
+        {
+            "repo_hrefs": [repo.pulp_href],
+            "repo_versions_keeplist": [repo.latest_version_href, f"{repo.versions_href}0/"],
+        }
+    )
+    task = monitor_task(response.task)
+
+    # Only the artifact absent from both kept versions can be reclaimed.
+    for path, sha256, *_ in get_files_in_manifest(remote.url):
+        assert pulpcore_bindings.ArtifactsApi.list(sha256=sha256).count == (
+            0 if path == removed.relative_path else 1
+        )
+    report = next(
+        report for report in task.progress_reports if report.code == "reclaim-space.artifact"
+    )
+    assert (report.total, report.done, report.state) == (1, 1, "completed")
+
+
+@pytest.mark.parallel
+def test_reclaim_keeps_uploaded_content(
+    pulpcore_bindings, file_bindings, file_repo, tmp_path, monitor_task
+):
+    """Uploaded content without a remote remains available after reclaim."""
+    # Uploaded content has no remote artifact from which it can be downloaded again.
+    path = tmp_path / "uploaded.txt"
+    path.write_text("uploaded content")
+    content = file_bindings.ContentFilesApi.upload(relative_path=path.name, file=str(path))
+    monitor_task(
+        file_bindings.RepositoriesFileApi.modify(
+            file_repo.pulp_href, {"add_content_units": [content.pulp_href]}
+        ).task
+    )
+
+    response = pulpcore_bindings.RepositoriesReclaimSpaceApi.reclaim(
+        {"repo_hrefs": [file_repo.pulp_href]}
+    )
+    task = monitor_task(response.task)
+    report = next(
+        report for report in task.progress_reports if report.code == "reclaim-space.artifact"
+    )
+    # No artifacts are eligible, and the upload stays linked to its artifact.
+    assert (report.total, report.done, report.state) == (0, 0, "completed")
+    assert file_bindings.ContentFilesApi.read(content.pulp_href).artifact == content.artifact
+
+
 @pytest.fixture
 def sync_repository_distribution(
     file_bindings,
