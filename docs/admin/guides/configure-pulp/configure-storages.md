@@ -10,11 +10,8 @@ The settings can be updated via the `settings.py` file or through environment va
 and have support to dynaconf merge features.
 The means to modify them will depend on your deployment option.
 
-When upgrading a deployment with a custom `STORAGES` setting, change Pulp backend implementation
-paths from `storages.backends.*` to `pulpcore.vendor.storages.backends.*`. Pulp selects the
-implementation for each Domain storage type internally; `DOMAIN_STORAGE_BACKENDS` is not a
-supported deployment setting. Domain API `storage_class` values remain the historical
-`storages.backends.*` identifiers.
+Existing default storage configurations using the historical S3, Azure, or GCS
+`storages.backends.*` paths continue to work.
 
 Learn more on the [Settings Introduction](site:pulpcore/docs/admin/guides/configure-pulp/).
 
