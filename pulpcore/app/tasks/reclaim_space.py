@@ -37,11 +37,11 @@ def reclaim_space(repo_pks, keeplist_rv_pks=None, force=False):
 
     domain = get_domain()
     rest_of_repos = Repository.objects.filter(pulp_domain=domain).exclude(pk__in=repo_pks)
-    c_keep_qs = Content.objects.filter(repositories__in=rest_of_repos)
     c_reclaim_qs = Content.objects.filter(repositories__in=repo_pks)
-    c_reclaim_qs = c_reclaim_qs.exclude(
-        pk__in=c_keep_qs, pulp_type=PublishedMetadata.get_pulp_type()
-    )
+    if rest_of_repos.exists():
+        c_keep_qs = Content.objects.filter(repositories__in=rest_of_repos)
+        c_reclaim_qs = c_reclaim_qs.exclude(pk__in=c_keep_qs)
+    c_reclaim_qs = c_reclaim_qs.exclude(pulp_type=PublishedMetadata.get_pulp_type())
 
     if keeplist_rv_pks:
         rv_content = (
