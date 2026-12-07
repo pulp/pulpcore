@@ -27,6 +27,23 @@ http --auth "admin:$PULP_PASSWORD" POST "$PULP_API_URL/repositories/file/file/" 
 The staging endpoints return `404` while staging is disabled for the repository.
 Set `REPOSITORY_ID` to the ID in the returned `pulp_href` before using the following commands.
 
+## Stage Uploaded Content
+
+The File plugin accepts `repository` on its synchronous `upload/` endpoint.
+With staging enabled, the upload returns the content and adds it to staging without creating a version.
+With staging disabled, an upload that supplies `repository` returns `400`.
+Omitting `repository` keeps the usual upload behavior and creates content without associating it with a repository.
+
+Set `FILE_PATH` to a local file and `RELATIVE_PATH` to its path in the repository.
+
+```bash
+# Upload File content synchronously and stage it.
+http --auth "admin:$PULP_PASSWORD" --form POST \
+  "$PULP_API_URL/content/file/files/upload/" \
+  file@"$FILE_PATH" relative_path="$RELATIVE_PATH" \
+  repository="$PULP_API_URL/repositories/file/file/${REPOSITORY_ID}/"
+```
+
 ## Inspect Staged Content
 
 Use the repository's `pulp_href` followed by `staging/` to list staged content URLs.
