@@ -1,3 +1,5 @@
+import json
+from datetime import timedelta
 from importlib import reload
 from secrets import token_hex
 from urllib.parse import urlencode, urljoin, urlsplit
@@ -8,6 +10,7 @@ from django.conf import settings as django_settings
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
 from django.urls import clear_url_caches
+from django_guid import clear_guid, set_guid
 from rest_framework import status
 from rest_framework.test import APIClient
 
@@ -20,10 +23,12 @@ from pulpcore.app.models import (
     RepositoryVersion,
     StagedContent,
     Task,
+    TaskSchedule,
 )
 from pulpcore.app.role_util import assign_role
 from pulpcore.app.tasks import repository as repository_tasks
 from pulpcore.app.util import (
+    configure_staging_autocommit,
     get_prn,
     get_view_urlpattern,
     resolve,
@@ -40,9 +45,10 @@ from pulp_file.app.viewsets import (
 )
 
 
-def update_repository(repository: FileRepository) -> None:
+def update_repository(repository: FileRepository, *, autocommit: bool = False) -> None:
     repository.staging_enabled = True
-    repository.save(update_fields=["staging_enabled"])
+    repository.staging_autocommit = autocommit
+    repository.save(update_fields=["staging_enabled", "staging_autocommit"])
 
 
 def create_file_content(relative_path: str, digest: str | None = None) -> FileContent:
@@ -117,9 +123,10 @@ class TestRepositoryEndpoint:
 
         assert response.status_code == status.HTTP_200_OK
         assert response.data["staging_enabled"] is False
+        assert response.data["staging_autocommit"] is False
 
     def test_list_exposes_staging_fields(self, api_client, repository):
-        update_repository(repository)
+        update_repository(repository, autocommit=True)
 
         list_url = get_list_url(FileRepositoryViewSet)
         response = api_client.get(list_url)
@@ -127,6 +134,7 @@ class TestRepositoryEndpoint:
         assert response.status_code == status.HTTP_200_OK
         assert len(response.data["results"]) == 1
         assert response.data["results"][0]["staging_enabled"] is True
+        assert response.data["results"][0]["staging_autocommit"] is True
 
 
 class TestRepositoryStagingEndpoint:
@@ -461,3 +469,117 @@ class TestRepositoryStagingTasks:
 
         # Failed commits leave the staged content available for retry
         assert StagedContent.objects.filter(repository=repository, content=content).exists()
+
+    def test_content_staged_during_commit_remains_for_next_scan(self, repository, monkeypatch):
+        update_repository(repository, autocommit=True)
+        old = create_file_content("old.txt")
+        newer = create_file_content("newer.txt")
+        repository.stage_file(old)
+
+        original_add_content = RepositoryVersion.add_content
+
+        def stage_during_commit(version, *args, **kwargs):
+            repository.stage_file(newer)
+            return original_add_content(version, *args, **kwargs)
+
+        monkeypatch.setattr(RepositoryVersion, "add_content", stage_during_commit)
+        repository_tasks.commit_staging(repository.pk)
+
+        assert repository.latest_version().content.filter(pk=old.pk).exists()
+        assert not repository.latest_version().content.filter(pk=newer.pk).exists()
+        assert list(
+            StagedContent.objects.filter(repository=repository).values_list("content_id", flat=True)
+        ) == [newer.pk]
+
+        with with_user(None):
+            set_guid(token_hex(16))
+            try:
+                task_ids = repository_tasks.dispatch_staging_autocommits()
+            finally:
+                clear_guid()
+
+        assert len(task_ids) == 1
+        assert Task.objects.get(pk=task_ids[0]).enc_kwargs == {"repository_pk": str(repository.pk)}
+
+
+class TestRepositoryAutocommitScheduler:
+    @staticmethod
+    def create_repo_and_stage_content(*, autocommit: bool = True) -> FileRepository:
+        with with_user(None):
+            repository = FileRepository.objects.create(name=f"autocommit-{token_hex(8)}")
+        update_repository(repository, autocommit=autocommit)
+        repository.stage_file(create_file_content(f"{repository.name}.txt"))
+        return repository
+
+    def test_dispatches_due_repositories_with_serializable_task_ids(self, db):
+        # These will trigger autocommit tasks
+        due_repositories = (
+            self.create_repo_and_stage_content(),
+            self.create_repo_and_stage_content(),
+        )
+        # These won't trigger autocommit tasks
+        with with_user(None):
+            empty = FileRepository.objects.create(name=f"empty-autocommit-{token_hex(8)}")
+        update_repository(empty, autocommit=True)
+        self.create_repo_and_stage_content(autocommit=False)
+
+        with with_user(None):
+            set_guid(token_hex(16))
+            try:
+                task_ids = repository_tasks.dispatch_staging_autocommits()
+                repeated_task_ids = repository_tasks.dispatch_staging_autocommits()
+            finally:
+                clear_guid()
+
+        # Only due repositories with autocommit enabled receive commit tasks
+        tasks = list(Task.objects.filter(name="pulpcore.app.tasks.repository.commit_staging"))
+        assert len(tasks) == 2
+        assert repeated_task_ids == []
+        assert {task.enc_kwargs["repository_pk"] for task in tasks} == {
+            str(due.pk) for due in due_repositories
+        }
+
+        # Task results contain serializable identifiers for the dispatched tasks
+        assert isinstance(task_ids, list)
+        assert len(task_ids) == len(tasks)
+        assert set(task_ids) == {str(task.pk) for task in tasks}
+        assert json.loads(json.dumps(task_ids)) == task_ids
+
+        # Each commit task reserves its repository exclusively
+        for task in tasks:
+            due = next(
+                due for due in due_repositories if str(due.pk) == task.enc_kwargs["repository_pk"]
+            )
+            repository_prn = get_prn(due)
+            assert repository_prn in task.reserved_resources_record
+            assert f"shared:{repository_prn}" not in task.reserved_resources_record
+
+    def test_enabling_autocommit_includes_existing_staged_content(self, db):
+        repository = self.create_repo_and_stage_content(autocommit=False)
+        update_repository(repository, autocommit=True)
+
+        with with_user(None):
+            set_guid(token_hex(16))
+            try:
+                task_ids = repository_tasks.dispatch_staging_autocommits()
+            finally:
+                clear_guid()
+
+        assert len(task_ids) == 1
+        assert Task.objects.get(pk=task_ids[0]).enc_kwargs == {"repository_pk": str(repository.pk)}
+
+    def test_scan_schedule_uses_configured_interval(self, db):
+        name = "Scan repositories for staging autocommit"
+        with override_settings(STAGING_AUTOCOMMIT_SCAN_INTERVAL_SECONDS=17):
+            configure_staging_autocommit()
+
+        schedule = TaskSchedule.objects.get(name=name)
+        assert schedule.task_name == "pulpcore.app.tasks.repository.dispatch_staging_autocommits"
+        assert schedule.dispatch_interval == timedelta(seconds=17)
+
+        with override_settings(STAGING_AUTOCOMMIT_SCAN_INTERVAL_SECONDS=29):
+            configure_staging_autocommit()
+
+        schedule.refresh_from_db()
+        assert TaskSchedule.objects.filter(name=name).count() == 1
+        assert schedule.dispatch_interval == timedelta(seconds=29)

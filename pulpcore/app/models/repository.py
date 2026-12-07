@@ -57,6 +57,7 @@ class Repository(MasterModel):
             keep as checkpoints.
         user_hidden (models.BooleanField): Whether to expose this repo to users via the API
         staging_enabled (models.BooleanField): Whether repository staging is enabled.
+        staging_autocommit (models.BooleanField): Whether staged content is committed on a schedule.
 
     Relations:
 
@@ -78,6 +79,7 @@ class Repository(MasterModel):
     retain_checkpoints = models.PositiveIntegerField(default=None, null=True)
     user_hidden = models.BooleanField(default=False)
     staging_enabled = models.BooleanField(default=False)
+    staging_autocommit = models.BooleanField(default=False)
     content = models.ManyToManyField(
         "Content", through="RepositoryContent", related_name="repositories"
     )

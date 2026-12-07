@@ -834,6 +834,32 @@ def test_pull_through_stages_content_when_enabled():
     assert Task.objects.count() == task_count
 
 
+@pytest.mark.asyncio
+@pytest.mark.django_db
+async def test_async_pull_through_stages_content_with_autocommit():
+    content = await FileContent.objects.acreate(
+        relative_path="pull-through", digest=uuid.uuid4().hex * 2
+    )
+    ca = await ContentArtifact.objects.acreate(content=content, relative_path=content.relative_path)
+    with with_user(None):
+        repo = await FileRepository.objects.acreate(
+            name=str(uuid.uuid4()), staging_enabled=True, staging_autocommit=True
+        )
+    original_version = (await repo.versions.alatest()).pk
+    task_count = await Task.objects.acount()
+    try:
+        assert await repo.async_pull_through_add_content(ca) is None
+
+        assert await StagedContent.objects.filter(
+            repository=repo, content_id=ca.content_id
+        ).aexists()
+        assert (await repo.versions.alatest()).pk == original_version
+        assert await Task.objects.acount() == task_count
+    finally:
+        await repo.adelete()
+        await content.adelete()
+
+
 @pytest.fixture
 def digest_failure_downloader(monkeypatch):
     class FailingDownloader:

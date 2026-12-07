@@ -7,12 +7,16 @@ from logging import getLogger
 
 from asgiref.sync import sync_to_async
 from django.db import transaction
+from django.db.models import Exists, OuterRef
 
 from pulpcore.app import models
+from pulpcore.app.contexts import with_domain
 from pulpcore.app.models import ProgressReport
 from pulpcore.app.serializers import RepositoryVersionSerializer
-from pulpcore.app.util import get_domain
+from pulpcore.app.util import get_domain, get_prn
+from pulpcore.constants import TASK_INCOMPLETE_STATES
 from pulpcore.exceptions.base import RepositoryVersionDeleteError
+from pulpcore.tasking.tasks import dispatch
 
 log = getLogger(__name__)
 
@@ -232,6 +236,36 @@ def restore_staging(repository_pk, **kwargs):
     """Discard staged content without changing repository versions."""
     with transaction.atomic():
         models.StagedContent.objects.filter(repository_id=repository_pk).delete()
+
+
+def dispatch_staging_autocommits() -> list[str]:
+    """Dispatch commit tasks for repositories with staged content."""
+    staged_content = models.StagedContent.objects.filter(repository_id=OuterRef("pk"))
+    due_repositories = (
+        models.Repository.objects.filter(staging_autocommit=True)
+        .filter(Exists(staged_content))
+        .select_related("pulp_domain")
+        .order_by("pk")
+    )
+
+    task_ids = []
+    commit_task_name = f"{commit_staging.__module__}.{commit_staging.__name__}"
+    for repository in due_repositories.iterator():
+        # Avoid queuing another commit while one is waiting or running
+        if models.Task.objects.filter(
+            name=commit_task_name,
+            state__in=TASK_INCOMPLETE_STATES,
+            reserved_resources_record__contains=[get_prn(repository)],
+        ).exists():
+            continue
+        with with_domain(repository.pulp_domain):
+            task = dispatch(
+                commit_staging,
+                kwargs={"repository_pk": repository.pk},
+                exclusive_resources=[repository],
+            )
+        task_ids.append(str(task.pk))
+    return task_ids
 
 
 def add_and_remove(
