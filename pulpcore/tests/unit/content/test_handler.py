@@ -1,7 +1,6 @@
 import asyncio
 import uuid
 from datetime import datetime, timedelta, timezone
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -9,6 +8,7 @@ import pytest_asyncio
 from aiohttp import web
 from aiohttp.test_utils import make_mocked_request
 from aiohttp.web_exceptions import HTTPMovedPermanently
+from asgiref.sync import async_to_sync
 from django.db import IntegrityError
 from django_guid import clear_guid, set_guid
 
@@ -264,81 +264,74 @@ async def create_distribution(remote, repository=None):
     )
 
 
-@pytest.mark.asyncio
+# The list_directory tests below are synchronous so the rows they create stay in the test
+# transaction and are rolled back. async_to_sync runs the handler's queries on this thread.
+@pytest.mark.django_db
 @pytest.mark.parametrize("use_publication", (False, True))
-async def test_list_directory_metadata(monkeypatch, use_publication):
+def test_list_directory_metadata(tmp_path, use_publication):
     """Directory metadata is derived from its descendants without a directory size."""
     old_timestamp = datetime(2026, 1, 1, tzinfo=timezone.utc)
     new_timestamp = datetime(2026, 1, 2, tzinfo=timezone.utc)
+    repository = Repository.objects.create(name=str(uuid.uuid4()))
+    repo_version = RepositoryVersion.objects.create(repository=repository, number=1)
+    publication = Publication.objects.create(repository_version=repo_version)
 
-    directory_content = SimpleNamespace(
-        relative_path="directory/old.rpm",
-        pulp_created=old_timestamp,
-        content_id=uuid.uuid4(),
-        artifact=None,
-        pk=uuid.uuid4(),
-    )
-    newer_directory_content = SimpleNamespace(
-        relative_path="directory/new.rpm",
-        pulp_created=new_timestamp,
-        content_id=uuid.uuid4(),
-        artifact=SimpleNamespace(size=20),
-        pk=uuid.uuid4(),
-    )
-    file_content = SimpleNamespace(
-        relative_path="file.rpm",
-        pulp_created=old_timestamp,
-        content_id=uuid.uuid4(),
-        artifact=SimpleNamespace(size=10),
-        pk=uuid.uuid4(),
-    )
-    content_artifacts = [directory_content, newer_directory_content, file_content]
-
-    content_artifact_manager = Mock()
-    content_artifact_manager.select_related.return_value.filter.return_value = content_artifacts
-    monkeypatch.setattr(
-        "pulpcore.content.handler.ContentArtifact",
-        SimpleNamespace(objects=content_artifact_manager),
-    )
-
-    remote_artifact_manager = Mock()
-    remote_artifact_manager.filter.return_value.values_list.return_value = []
-    monkeypatch.setattr(
-        "pulpcore.content.handler.RemoteArtifact",
-        SimpleNamespace(objects=remote_artifact_manager),
-    )
-
-    class Relationships(list):
-        def filter(self, *args, **kwargs):
-            return Mock()
-
-    repo_version = SimpleNamespace(content=[], _content_relationships=lambda: Relationships())
-
-    if use_publication:
-        publication_manager = Mock()
-        publication_manager.select_related.return_value.filter.return_value = [
-            SimpleNamespace(
-                relative_path=entry.relative_path,
-                pulp_created=entry.pulp_created,
-                content_artifact=entry,
-            )
-            for entry in content_artifacts
-        ]
-        publication = SimpleNamespace(
-            repository_version=repo_version,
-            pass_through=False,
-            published_artifact=publication_manager,
+    for path, timestamp, size in (
+        ("directory/old.rpm", old_timestamp, None),
+        ("directory/new.rpm", new_timestamp, 20),
+        ("file.rpm", old_timestamp, 10),
+    ):
+        artifact = None
+        if size is not None:
+            artifact_file = tmp_path / str(uuid.uuid4())
+            artifact_file.write_text(uuid.uuid4().hex[:size])
+            artifact = Artifact.init_and_validate(str(artifact_file))
+            artifact.save()
+        content = Content.objects.create()
+        content_artifact = ContentArtifact.objects.create(
+            artifact=artifact, content=content, relative_path=path
         )
-        source = (None, publication)
-    else:
-        source = (repo_version, None)
+        membership = RepositoryContent.objects.create(
+            content=content, repository=repository, version_added=repo_version
+        )
+        membership.pulp_created = timestamp
+        membership.save(update_fields=("pulp_created",))
+        PublishedArtifact.objects.create(
+            publication=publication, content_artifact=content_artifact, relative_path=path
+        )
 
-    directory_list, dates, sizes = await Handler().list_directory(*source, "")
+    source = (None, publication) if use_publication else (repo_version, None)
+    directory_list, dates, sizes = async_to_sync(Handler().list_directory)(*source, "")
 
     assert directory_list == {"directory/", "file.rpm"}
     assert dates["directory/"] == new_timestamp
     assert "directory/" not in sizes
-    assert sizes["file.rpm"] == file_content.artifact.size
+    assert sizes["file.rpm"] == 10
+
+
+@pytest.mark.django_db
+def test_list_directory_on_demand_sizes():
+    """On-demand files take their size from a remote artifact that knows it."""
+    repository = Repository.objects.create(name=str(uuid.uuid4()))
+    repo_version = RepositoryVersion.objects.create(repository=repository, number=1)
+    publication = Publication.objects.create(repository_version=repo_version)
+    remote = Remote.objects.create(name=str(uuid.uuid4()), url="https://123")
+
+    for path, size in (("known.rpm", 42), ("unknown.rpm", None)):
+        content_artifact = ContentArtifact.objects.create(
+            artifact=None, content=Content.objects.create(), relative_path=path
+        )
+        RemoteArtifact.objects.create(
+            remote=remote, url=f"https://123/{path}", content_artifact=content_artifact, size=size
+        )
+        PublishedArtifact.objects.create(
+            publication=publication, content_artifact=content_artifact, relative_path=path
+        )
+
+    directory_list, _, sizes = async_to_sync(Handler().list_directory)(None, publication, "")
+
+    assert directory_list == {"known.rpm", "unknown.rpm"}
+    assert sizes == {"known.rpm": 42}
 
 
 @pytest.mark.asyncio
