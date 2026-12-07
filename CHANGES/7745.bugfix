@@ -1,0 +1,1 @@
+Fixed directory listings of large repositories loading a full model instance for every file under the listed path.

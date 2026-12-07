@@ -697,46 +697,54 @@ class Handler:
             artifacts_to_find = {}
 
             if publication:
-                pas = publication.published_artifact.select_related(
-                    "content_artifact__artifact"
-                ).filter(relative_path__startswith=path)
-                for pa in pas:
-                    name = file_or_directory_name(path, pa.relative_path)
+                pas = publication.published_artifact.filter(
+                    relative_path__startswith=path
+                ).values_list(
+                    "relative_path",
+                    "pulp_created",
+                    "content_artifact_id",
+                    "content_artifact__content_id",
+                    "content_artifact__artifact__size",
+                )
+                for relative_path, pulp_created, content_artifact_id, content_id, size in pas:
+                    name = file_or_directory_name(path, relative_path)
                     directory_list.add(name)
-                    content_id = pa.content_artifact.content_id
-                    update_content_date(content_dates, content_id, pa.pulp_created)
+                    update_content_date(content_dates, content_id, pulp_created)
                     content_to_find.setdefault(content_id, set()).add(name)
                     if not name.endswith("/"):
-                        if pa.content_artifact.artifact:
-                            sizes[name] = pa.content_artifact.artifact.size
+                        if size is not None:
+                            sizes[name] = size
                         else:
-                            artifacts_to_find[pa.content_artifact.pk] = name
+                            artifacts_to_find[content_artifact_id] = name
 
             if repo_version or publication.pass_through:
-                cas = ContentArtifact.objects.select_related("artifact").filter(
+                cas = ContentArtifact.objects.filter(
                     Exists(
                         content_repo_ver._content_relationships().filter(
                             content_id=OuterRef("content_id")
                         )
                     ),
                     relative_path__startswith=path,
-                )
-                for ca in cas:
-                    name = file_or_directory_name(path, ca.relative_path)
+                ).values_list("relative_path", "pulp_created", "pk", "content_id", "artifact__size")
+                for relative_path, pulp_created, content_artifact_id, content_id, size in cas:
+                    name = file_or_directory_name(path, relative_path)
                     directory_list.add(name)
-                    update_content_date(content_dates, ca.content_id, ca.pulp_created)
-                    content_to_find.setdefault(ca.content_id, set()).add(name)
+                    update_content_date(content_dates, content_id, pulp_created)
+                    content_to_find.setdefault(content_id, set()).add(name)
                     if not name.endswith("/"):
-                        if ca.artifact:
-                            sizes[name] = ca.artifact.size
+                        if size is not None:
+                            sizes[name] = size
                         else:
-                            artifacts_to_find[ca.pk] = name
+                            artifacts_to_find[content_artifact_id] = name
 
             if directory_list:
                 # Find the dates the content got added to the repository
-                for rc in content_repo_ver._content_relationships():
-                    if rc.content_id in content_to_find:
-                        content_dates[rc.content_id] = rc.pulp_created
+                memberships = content_repo_ver._content_relationships().values_list(
+                    "content_id", "pulp_created"
+                )
+                for content_id, pulp_created in memberships:
+                    if content_id in content_to_find:
+                        content_dates[content_id] = pulp_created
 
                 # Prefer repository membership dates, then aggregate the newest date per entry.
                 for content_id, names in content_to_find.items():
