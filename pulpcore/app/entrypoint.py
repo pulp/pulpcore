@@ -135,6 +135,13 @@ class PulpcoreApiApplication(PulpcoreGunicornApplication):
             self.cfg.set("max_requests", 10000)
             if self.options.get("max_requests_jitter") is None:
                 self.cfg.set("max_requests_jitter", 500)
+        # Gunicorn's 8190-byte default is too small for PQC client certificates forwarded in a
+        # header. Do not override a value set via the CLI or gunicorn.conf.py.
+        if (
+            self.options.get("limit_request_field_size") is None
+            and self.cfg.limit_request_field_size == 8190
+        ):
+            self.cfg.set("limit_request_field_size", 32768)
 
     def load(self):
         using_pulp_api_worker.set(True)
