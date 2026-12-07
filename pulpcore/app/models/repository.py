@@ -61,6 +61,7 @@ class Repository(MasterModel):
             versions. Unversioned repositories keep their content directly in RepositoryContent.
             Can only be set on creation.
         staging_enabled (models.BooleanField): Whether repository staging is enabled.
+        staging_autocommit (models.BooleanField): Whether staged content is committed on a schedule.
 
     Relations:
 
@@ -83,6 +84,7 @@ class Repository(MasterModel):
     user_hidden = models.BooleanField(default=False)
     versioned = models.BooleanField(default=True)
     staging_enabled = models.BooleanField(default=False)
+    staging_autocommit = models.BooleanField(default=False)
     content = models.ManyToManyField(
         "Content", through="RepositoryContent", related_name="repositories"
     )
