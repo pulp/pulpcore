@@ -53,6 +53,9 @@ class RepositorySerializer(ModelSerializer):
         required=False,
         min_value=1,
     )
+    staging_enabled = serializers.BooleanField(
+        help_text=_("Whether content can be staged in this repository."), required=False
+    )
     remote = DetailRelatedField(
         help_text=_("An optional remote to use by default when syncing."),
         view_name_pattern=r"remotes(-.*/.*)-detail",
@@ -79,6 +82,7 @@ class RepositorySerializer(ModelSerializer):
             "description",
             "retain_repo_versions",
             "retain_checkpoints",
+            "staging_enabled",
             "remote",
         )
 
