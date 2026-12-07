@@ -211,11 +211,11 @@ class AzureSettingsSerializer(BaseSettingsClass):
     overwrite_files = serializers.BooleanField(default=True)  # This should always be True for Pulp
     location = serializers.CharField(allow_blank=True, default="")
     cache_control = serializers.CharField(allow_null=True, default=None)
-    sas_token = serializers.CharField(allow_null=True, default=None)
+    sas_token = serializers.CharField(allow_null=True, default=None, write_only=True)
     endpoint_suffix = serializers.CharField(default="core.windows.net")
     custom_domain = serializers.CharField(allow_null=True, default=None)
-    connection_string = serializers.CharField(allow_null=True, default=None)
-    token_credential = serializers.CharField(allow_null=True, default=None)
+    connection_string = serializers.CharField(allow_null=True, default=None, write_only=True)
+    token_credential = serializers.CharField(allow_null=True, default=None, write_only=True)
     api_version = serializers.CharField(allow_null=True, default=None)
 
 
