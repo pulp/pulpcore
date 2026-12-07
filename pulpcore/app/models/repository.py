@@ -60,6 +60,7 @@ class Repository(MasterModel):
         versioned (models.BooleanField): Whether the repository tracks its content in repository
             versions. Unversioned repositories keep their content directly in RepositoryContent.
             Can only be set on creation.
+        staging_enabled (models.BooleanField): Whether repository staging is enabled.
 
     Relations:
 
@@ -81,6 +82,7 @@ class Repository(MasterModel):
     retain_checkpoints = models.PositiveIntegerField(default=None, null=True)
     user_hidden = models.BooleanField(default=False)
     versioned = models.BooleanField(default=True)
+    staging_enabled = models.BooleanField(default=False)
     content = models.ManyToManyField(
         "Content", through="RepositoryContent", related_name="repositories"
     )
@@ -468,12 +470,11 @@ class Repository(MasterModel):
 
     def pull_through_add_content(self, content_artifact):
         """
-        Dispatch a task to add the passed in content_artifact from the content app's pull-through
-        feature to this repository.
+        Associate pull-through content with this repository, staging it when enabled.
 
-        Defaults to adding the associated content of the passed in content_artifact to the
-        repository. Plugins should overwrite this method if more complex behavior is necessary, i.e.
-        adding multiple associated content units in the same task.
+        Defaults to staging the associated content when staging is enabled, or adding it to a
+        repository version otherwise. Plugins should overwrite this method if more complex behavior
+        is necessary, i.e. handling multiple associated content units together.
 
         Unversioned repositories add the content immediately, without a task or lock.
 
@@ -481,7 +482,7 @@ class Repository(MasterModel):
             content_artifact (pulpcore.app.models.ContentArtifact): the content artifact to add
 
         Returns:
-            Optional(Task): Returns the dispatched task or None if nothing was dispatched
+            Optional(Task): Returns the dispatched task or None if content was staged or skipped
         """
         cpk = content_artifact.content_id
         already_present = RepositoryContent.objects.filter(
@@ -495,11 +496,22 @@ class Repository(MasterModel):
         if not self.versioned:
             self._pull_through_add_unversioned(cpk)
             return None
+        if self.staging_enabled:
+            self._pull_through_stage_content(cpk)
+            return None
 
         from pulpcore.plugin.tasking import aadd_and_remove, dispatch
 
         body = {"repository_pk": self.pk, "add_content_units": [cpk], "remove_content_units": []}
         return dispatch(aadd_and_remove, kwargs=body, exclusive_resources=[self], immediate=True)
+
+    def stage_file(self, content):
+        """Associate a content unit with this repository's staging area."""
+        staged_content, _ = StagedContent.objects.get_or_create(repository=self, content=content)
+        return staged_content
+
+    def _pull_through_stage_content(self, content_pk):
+        self.stage_file(Content.objects.get(pk=content_pk))
 
     async def async_pull_through_add_content(self, content_artifact):
         cpk = content_artifact.content_id
@@ -513,6 +525,9 @@ class Repository(MasterModel):
 
         if not self.versioned:
             await sync_to_async(self._pull_through_add_unversioned)(cpk)
+            return None
+        if self.staging_enabled:
+            await sync_to_async(self._pull_through_stage_content)(cpk)
             return None
 
         from pulpcore.plugin.tasking import aadd_and_remove, adispatch
@@ -1016,6 +1031,18 @@ class RepositoryContentArtifact(BaseModel):
                 name="core_rca_parent_dir_idx",
             ),
         ]
+
+
+class StagedContent(BaseModel):
+    """Content associated with a repository outside its versions."""
+
+    content = models.ForeignKey(
+        "Content", on_delete=models.PROTECT, related_name="staged_memberships"
+    )
+    repository = models.ForeignKey(Repository, on_delete=models.CASCADE)
+
+    class Meta:
+        unique_together = ("repository", "content")
 
 
 class RepositoryVersionQuerySet(models.QuerySet):
