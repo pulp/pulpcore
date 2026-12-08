@@ -134,10 +134,12 @@ def test_reclaim_keeps_uploaded_content(
     # Uploaded content has no remote artifact from which it can be downloaded again.
     path = tmp_path / "uploaded.txt"
     path.write_text("uploaded content")
-    content = file_bindings.ContentFilesApi.upload(relative_path=path.name, file=str(path))
+    artifact = pulpcore_bindings.ArtifactsApi.create(str(path))
     monitor_task(
-        file_bindings.RepositoriesFileApi.modify(
-            file_repo_with_auto_publish.pulp_href, {"add_content_units": [content.pulp_href]}
+        file_bindings.ContentFilesApi.create(
+            relative_path=path.name,
+            artifact=artifact.pulp_href,
+            repository=file_repo_with_auto_publish.pulp_href,
         ).task
     )
     distribution = file_distribution_factory(repository=file_repo_with_auto_publish.pulp_href)
