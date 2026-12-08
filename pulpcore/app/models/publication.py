@@ -711,6 +711,12 @@ class CompositeContentGuard(ContentGuard, AutoAddObjPermsMixin):
     def permit(self, request):
         """
         Permit if ANY content-guard allows (OR permissions).
+
+        Raises:
+            PermissionError: When every guard forbids access.
+            AuthenticationRequired: When every guard forbids access and at least one did so
+                for lack of credentials. Satisfying that one guard would grant access, so the
+                client is asked to authenticate rather than refused outright.
         """
         errors = []
         authentication_required = False
