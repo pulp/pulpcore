@@ -8,6 +8,6 @@ class PulpFilePluginAppConfig(PulpPluginAppConfig):
 
     name = "pulp_file.app"
     label = "file"
-    version = "3.85.39"
+    version = "3.85.40.dev"
     python_package_name = "pulpcore"
     domain_compatible = True
