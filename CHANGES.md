@@ -8,6 +8,28 @@
 
 [//]: # (towncrier release notes start)
 
+## 3.85.39 (2026-12-09) {: #3.85.39 }
+
+### REST API {: #3.85.39-rest-api }
+
+#### Bugfixes {: #3.85.39-rest-api-bugfix }
+
+- Reduced memory consumption when reclaiming space from large repositories.
+
+### Plugin API {: #3.85.39-plugin-api }
+
+No significant changes.
+
+### Pulp File {: #3.85.39-pulp-file }
+
+No significant changes.
+
+### Pulp Cert Guard {: #3.85.39-pulp-cert-guard }
+
+No significant changes.
+
+---
+
 ## 3.85.38 (2026-12-03) {: #3.85.38 }
 
 ### REST API {: #3.85.38-rest-api }
