@@ -2,8 +2,10 @@ from itertools import compress
 from uuid import uuid4
 
 import pytest
+from asgiref.sync import async_to_sync
 
 from pulpcore.app.models import RepositoryVersion, RepositoryVersionContentDetails
+from pulpcore.content.handler import Handler
 from pulpcore.plugin.models import Artifact, Content, ContentArtifact, Repository
 from pulpcore.plugin.repo_version_utils import validate_version_paths
 
@@ -620,6 +622,8 @@ def test_shared_artifact_same_path_validation(db, tmp_path, repository):
 
     # This should not raise validation errors with our fix
     validate_version_paths(new_version)
+    ca = async_to_sync(Handler._get_ca_from_rv)(new_version, "shared/common_file.txt")
+    assert ca.artifact_id == shared_artifact.pk
 
 
 def test_different_artifacts_same_path_validation_fails(db, tmp_path, repository):
@@ -658,6 +662,9 @@ def test_different_artifacts_same_path_validation_fails(db, tmp_path, repository
     # This should raise a validation error due to path conflict
     with pytest.raises(ValueError, match="Repository version errors"):
         validate_version_paths(new_version)
+
+    with pytest.raises(ContentArtifact.MultipleObjectsReturned):
+        async_to_sync(Handler._get_ca_from_rv)(new_version, "conflicting/file.txt")
 
 
 def test_content_relationships_after_version_deletion(

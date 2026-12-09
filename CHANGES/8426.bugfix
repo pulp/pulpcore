@@ -1,0 +1,1 @@
+Fixed an http 500 error when serving content from a repository version containing multiple content units that share the same artifact and relative path.

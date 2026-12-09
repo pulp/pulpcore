@@ -793,6 +793,27 @@ class Handler:
 
         return await sync_to_async(list_directory_blocking)()
 
+    @staticmethod
+    async def _get_ca_from_rv(repover, relative_path):
+        """Resolve content artifacts that may share the same artifact and path."""
+        queryset = ContentArtifact.objects.select_related(
+            "artifact", "artifact__pulp_domain"
+        ).filter(
+            Exists(repover._content_relationships().filter(content_id=OuterRef("content_id"))),
+            relative_path=relative_path,
+        )
+
+        try:
+            return await queryset.aget()
+        except MultipleObjectsReturned:
+            matches = [ca async for ca in queryset.order_by("pk")]
+
+            if matches:
+                artifact_id = matches[0].artifact_id
+                if artifact_id is not None and all(ca.artifact_id == artifact_id for ca in matches):
+                    return matches[0]
+            raise
+
     async def _match_and_stream(self, path, request):
         """
         Match the path and stream results either from the filesystem or by downloading new data.
@@ -940,19 +961,8 @@ class Handler:
             # pass-through
             if publication.pass_through:
                 try:
-                    ca = (
-                        await ContentArtifact.objects.select_related(
-                            "artifact", "artifact__pulp_domain"
-                        )
-                        .filter(
-                            Exists(
-                                publication.repository_version._content_relationships().filter(
-                                    content_id=OuterRef("content_id")
-                                )
-                            ),
-                            relative_path=original_rel_path,
-                        )
-                        .aget()
+                    ca = await self._get_ca_from_rv(
+                        publication.repository_version, original_rel_path
                     )
 
                 except MultipleObjectsReturned:
@@ -1051,20 +1061,7 @@ class Handler:
                     )
                     ca = rca.content_artifact
                 else:
-                    ca = (
-                        await ContentArtifact.objects.select_related(
-                            "artifact", "artifact__pulp_domain"
-                        )
-                        .filter(
-                            Exists(
-                                repo_version._content_relationships().filter(
-                                    content_id=OuterRef("content_id")
-                                )
-                            ),
-                            relative_path=original_rel_path,
-                        )
-                        .aget()
-                    )
+                    ca = await self._get_ca_from_rv(repo_version, original_rel_path)
 
             except MultipleObjectsReturned:
                 log.error(
