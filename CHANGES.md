@@ -8,6 +8,30 @@
 
 [//]: # (towncrier release notes start)
 
+## 3.125.3 (2026-12-09) {: #3.125.3 }
+
+### REST API {: #3.125.3-rest-api }
+
+#### Bugfixes {: #3.125.3-rest-api-bugfix }
+
+- Fixed task diagnostic artifacts being stored in the wrong domain.
+  [#8401](https://github.com/pulp/pulpcore/issues/8401)
+- Fixed pulp-api rejecting large client certificate headers with 431 errors by raising gunicorn's default `limit_request_field_size` from 8190 to 32768 bytes, so Post-Quantum (PQC) certificates forwarded by a reverse proxy are accepted.
+
+### Plugin API {: #3.125.3-plugin-api }
+
+No significant changes.
+
+### Pulp File {: #3.125.3-pulp-file }
+
+No significant changes.
+
+### Pulp Cert Guard {: #3.125.3-pulp-cert-guard }
+
+No significant changes.
+
+---
+
 ## 3.125.2 (2026-12-03) {: #3.125.2 }
 
 ### REST API {: #3.125.2-rest-api }
