@@ -36,6 +36,7 @@ jobs:
         with:
           enable-cache: true
       - name: "Check commit message"
+        if: github.event_name == 'pull_request'
         env:
           PY_COLORS: "1"
           ANSIBLE_FORCE_COLOR: "1"
@@ -66,19 +67,26 @@ jobs:
       - name: "Analyze changed files"
         id: "check"
         shell: "bash"
+        env:
+          TARGET_BRANCH: "${{ github.base_ref || github.ref_name }}"
+          BASE_REF: "${{ github.event.pull_request.base.sha }}"
         run: |
-          # We only test docs on the default branch (usually main)
-          if [[ "${{ github.base_ref }}" == *"main" ]]; then
+          # We only test docs when targeting the default branch.
+          if [[ "$TARGET_BRANCH" == "main" ]]; then
             echo "run_docs=1" >> $GITHUB_OUTPUT
           else
             echo "run_docs=0" >> $GITHUB_OUTPUT
           fi
 
+          if [ -z "$BASE_REF" ]; then
+            echo "run_tests=1" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
           set +e
-          BASE_REF=${{ github.event.pull_request.base.sha }}
           echo "Checking against:"
-          git name-rev $BASE_REF
-          uv run --script .ci/scripts/skip_tests.py . $BASE_REF
+          git name-rev "$BASE_REF"
+          uv run --script .ci/scripts/skip_tests.py . "$BASE_REF"
           exit_code=$?
           if [ $exit_code -ne 0 ] && [ $exit_code -ne 1 ]; then
             echo "Error: skip_tests.py returned unexpected exit code $exit_code"

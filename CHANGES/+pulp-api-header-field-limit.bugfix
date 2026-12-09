@@ -1,1 +1,0 @@
-Fixed pulp-api rejecting large client certificate headers with 431 errors by raising gunicorn's default `limit_request_field_size` from 8190 to 32768 bytes, so Post-Quantum (PQC) certificates forwarded by a reverse proxy are accepted.

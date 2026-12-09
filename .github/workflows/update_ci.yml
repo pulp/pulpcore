@@ -42,7 +42,7 @@ jobs:
 
       - name: "Install python dependencies"
         run: |
-          uv pip install gitpython packaging -r plugin_template/requirements.txt
+          uv pip install -r plugin_template/requirements.txt
 
       - name: "Configure Git with pulpbot name and email"
         run: |
@@ -88,7 +88,7 @@ jobs:
       - name: "Run update"
         working-directory: "pulpcore"
         run: |
-          ../plugin_template/scripts/update_ci.sh --release
+          ../plugin_template/scripts/update_ci.sh
 
       - name: "Create Pull Request for CI files"
         uses: "peter-evans/create-pull-request@v8"
@@ -119,7 +119,7 @@ jobs:
       - name: "Run update"
         working-directory: "pulpcore"
         run: |
-          ../plugin_template/scripts/update_ci.sh --release
+          ../plugin_template/scripts/update_ci.sh
 
       - name: "Create Pull Request for CI files"
         uses: "peter-evans/create-pull-request@v8"
@@ -145,30 +145,30 @@ jobs:
         with:
           fetch-depth: 0
           path: "pulpcore"
-          ref: "3.125"
+          ref: "3.126"
 
       - name: "Run update"
         working-directory: "pulpcore"
         run: |
-          ../plugin_template/scripts/update_ci.sh --release
+          ../plugin_template/scripts/update_ci.sh
 
       - name: "Create Pull Request for CI files"
         uses: "peter-evans/create-pull-request@v8"
-        id: "create_pr_3_125"
+        id: "create_pr_3_126"
         with:
           token: "${{ secrets.RELEASE_TOKEN }}"
           path: "pulpcore"
           committer: "pulpbot <pulp-infra@redhat.com>"
           author: "pulpbot <pulp-infra@redhat.com>"
-          title: "Update CI files for branch 3.125"
-          branch: "update-ci/3.125"
-          base: "3.125"
+          title: "Update CI files for branch 3.126"
+          branch: "update-ci/3.126"
+          base: "3.126"
           delete-branch: true
       - name: "Mark PR automerge"
         working-directory: "pulpcore"
         run: |
-          gh pr merge --rebase --auto "${{ steps.create_pr_3_125.outputs.pull-request-number }}"
-        if: "steps.create_pr_3_125.outputs.pull-request-number"
+          gh pr merge --rebase --auto "${{ steps.create_pr_3_126.outputs.pull-request-number }}"
+        if: "steps.create_pr_3_126.outputs.pull-request-number"
         env:
           GH_TOKEN: "${{ secrets.RELEASE_TOKEN }}"
         continue-on-error: true
@@ -181,7 +181,7 @@ jobs:
       - name: "Run update"
         working-directory: "pulpcore"
         run: |
-          ../plugin_template/scripts/update_ci.sh --release
+          ../plugin_template/scripts/update_ci.sh
 
       - name: "Create Pull Request for CI files"
         uses: "peter-evans/create-pull-request@v8"
@@ -212,7 +212,7 @@ jobs:
       - name: "Run update"
         working-directory: "pulpcore"
         run: |
-          ../plugin_template/scripts/update_ci.sh --release
+          ../plugin_template/scripts/update_ci.sh
 
       - name: "Create Pull Request for CI files"
         uses: "peter-evans/create-pull-request@v8"
@@ -243,7 +243,7 @@ jobs:
       - name: "Run update"
         working-directory: "pulpcore"
         run: |
-          ../plugin_template/scripts/update_ci.sh --release
+          ../plugin_template/scripts/update_ci.sh
 
       - name: "Create Pull Request for CI files"
         uses: "peter-evans/create-pull-request@v8"
