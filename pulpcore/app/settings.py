@@ -14,11 +14,11 @@ from importlib import import_module
 from importlib.metadata import entry_points
 from pathlib import Path
 
-from cryptography.fernet import Fernet
 from django.core.exceptions import ImproperlyConfigured
 from dynaconf import DjangoDynaconf, Dynaconf, Validator
 
 from pulpcore import constants
+from pulpcore.app.encryption import load_fernet
 
 try:
     import sentry_sdk
@@ -571,7 +571,7 @@ def validate_db_encryption_key_hook(settings):
         return {}
     try:
         with open(settings.DB_ENCRYPTION_KEY, "rb") as key_file:
-            Fernet(key_file.read())
+            load_fernet(key_file.read())
     except Exception as ex:
         raise ImproperlyConfigured(
             "Could not load DB_ENCRYPTION_KEY file '{file}': {err}".format(
