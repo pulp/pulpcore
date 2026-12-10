@@ -14,12 +14,12 @@ from importlib import import_module
 from logging import getLogger
 from pathlib import Path
 
-from cryptography.fernet import Fernet
 from django.conf import global_settings
 from django.core.exceptions import ImproperlyConfigured
 from django.core.files.storage import storages  # noqa: F401
 
 from pulpcore import constants
+from pulpcore.app.encryption import load_fernet
 
 if sys.version_info < (3, 10):
     # Python 3.9 has a rather different interface for `entry_points`.
@@ -466,7 +466,7 @@ if not (
 ):
     try:
         with open(DB_ENCRYPTION_KEY, "rb") as key_file:
-            Fernet(key_file.read())
+            load_fernet(key_file.read())
     except Exception as ex:
         raise ImproperlyConfigured(
             ("Could not load DB_ENCRYPTION_KEY file '{file}': {err}").format(
