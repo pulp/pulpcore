@@ -1,5 +1,7 @@
 import asyncio
 import uuid
+from base64 import b64encode
+from contextvars import copy_context
 from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, Mock
 
@@ -7,12 +9,12 @@ import pytest
 import pytest_asyncio
 from aiohttp import web
 from aiohttp.test_utils import make_mocked_request
-from aiohttp.web_exceptions import HTTPMovedPermanently
+from aiohttp.web_exceptions import HTTPForbidden, HTTPFound, HTTPMovedPermanently
 from asgiref.sync import async_to_sync
 from django.db import IntegrityError
 from django_guid import clear_guid, set_guid
 
-from pulpcore.app.models import AppStatus
+from pulpcore.app.models import AppStatus, HeaderContentGuard
 from pulpcore.constants import TASK_STATES
 from pulpcore.content.handler import (
     CheckpointListings,
@@ -697,6 +699,194 @@ def test_handle_checkpoint_before_first_ts(
     )
     with pytest.raises(PathNotResolved):
         Handler._select_checkpoint_publication(checkpoint_distribution, f"{request_ts}/")
+
+
+def _create_content_artifact(tmp_path, relative_path):
+    file = tmp_path / str(uuid.uuid4())
+    file.write_text(str(uuid.uuid4()))
+    artifact = Artifact.init_and_validate(str(file))
+    artifact.save()
+    return ContentArtifact.objects.create(
+        artifact=artifact, content=Content.objects.create(), relative_path=relative_path
+    )
+
+
+@pytest.mark.django_db
+def test_handle_checkpoint_content_redirect(
+    tmp_path,
+    checkpoint_distribution,
+    checkpoint_publication_1,
+    noncheckpoint_publication,
+):
+    """Content files of a checkpoint are redirected to their digest-based path."""
+    ca = _create_content_artifact(tmp_path, "f.deb")
+    PublishedArtifact.objects.create(
+        relative_path="pool/f.deb", content_artifact=ca, publication=checkpoint_publication_1
+    )
+    sha256 = ca.artifact.sha256
+
+    # Arbitrary timestamps are redirected to the digest-based path too
+    for created in (
+        checkpoint_publication_1.pulp_created,
+        checkpoint_publication_1.pulp_created + timedelta(seconds=1),
+    ):
+        request_ts = Handler._format_checkpoint_timestamp(created)
+        with pytest.raises(HTTPFound) as excinfo:
+            Handler._select_checkpoint_publication(
+                checkpoint_distribution, f"{request_ts}/pool/f.deb"
+            )
+        assert str(excinfo.value.location).endswith(
+            f"/{checkpoint_distribution.base_path}/sha256/{sha256}/f.deb"
+        )
+
+    assert Handler._find_checkpoint_content(checkpoint_distribution, sha256, "f.deb") == ca
+    assert Handler._find_checkpoint_content(checkpoint_distribution, sha256, "g.deb") is None
+
+    # Files published only by non-checkpoint publications are not served
+    other_ca = _create_content_artifact(tmp_path, "g.deb")
+    PublishedArtifact.objects.create(
+        relative_path="pool/g.deb", content_artifact=other_ca, publication=noncheckpoint_publication
+    )
+    assert (
+        Handler._find_checkpoint_content(checkpoint_distribution, other_ca.artifact.sha256, "g.deb")
+        is None
+    )
+
+
+@pytest.mark.django_db
+def test_handle_checkpoint_on_demand_content(checkpoint_distribution, checkpoint_publication_1):
+    """On-demand content files are not redirected to a digest-based path."""
+    ca = ContentArtifact.objects.create(
+        artifact=None, content=Content.objects.create(), relative_path="f.deb"
+    )
+    PublishedArtifact.objects.create(
+        relative_path="pool/f.deb", content_artifact=ca, publication=checkpoint_publication_1
+    )
+
+    request_ts = Handler._format_checkpoint_timestamp(checkpoint_publication_1.pulp_created)
+    publication = Handler._select_checkpoint_publication(
+        checkpoint_distribution, f"{request_ts}/pool/f.deb"
+    )
+    assert publication == checkpoint_publication_1
+
+    request_ts = Handler._format_checkpoint_timestamp(
+        checkpoint_publication_1.pulp_created + timedelta(seconds=1)
+    )
+    with pytest.raises(HTTPMovedPermanently):
+        Handler._select_checkpoint_publication(checkpoint_distribution, f"{request_ts}/pool/f.deb")
+
+
+@pytest.mark.django_db
+def test_handle_checkpoint_pass_through_content(
+    tmp_path,
+    repo,
+    repo_version_1,
+    repo_version_2,
+    checkpoint_distribution,
+):
+    """Pass-through checkpoints serve the content of their repository version by digest."""
+    ca = _create_content_artifact(tmp_path, "dir/f.txt")
+    RepositoryContent.objects.create(
+        repository=repo,
+        content=ca.content,
+        version_added=repo_version_1,
+        version_removed=repo_version_2,
+    )
+    sha256 = ca.artifact.sha256
+
+    Publication.objects.create(
+        repository_version=repo_version_2, checkpoint=True, pass_through=True
+    )
+    assert Handler._find_checkpoint_content(checkpoint_distribution, sha256, "f.txt") is None
+
+    publication = Publication.objects.create(
+        repository_version=repo_version_1, checkpoint=True, pass_through=True
+    )
+    assert Handler._find_checkpoint_content(checkpoint_distribution, sha256, "f.txt") == ca
+
+    request_ts = Handler._format_checkpoint_timestamp(publication.pulp_created)
+    with pytest.raises(HTTPFound):
+        Handler._select_checkpoint_publication(checkpoint_distribution, f"{request_ts}/dir/f.txt")
+
+
+@pytest.mark.django_db
+def test_handle_checkpoint_other_repository_content(
+    tmp_path, checkpoint_distribution, checkpoint_publication_1
+):
+    """Files in another repository's checkpoints are not served by digest."""
+    other_repo = Repository.objects.create(name=str(uuid.uuid4()))
+    other_version = RepositoryVersion.objects.create(repository=other_repo, number=1)
+    other_publication = Publication.objects.create(
+        repository_version=other_version, checkpoint=True
+    )
+    ca = _create_content_artifact(tmp_path, "f.deb")
+    sha256 = ca.artifact.sha256
+
+    PublishedArtifact.objects.create(
+        relative_path="pool/f.deb", content_artifact=ca, publication=other_publication
+    )
+    assert Handler._find_checkpoint_content(checkpoint_distribution, sha256, "f.deb") is None
+
+    PublishedArtifact.objects.create(
+        relative_path="pool/f.deb", content_artifact=ca, publication=checkpoint_publication_1
+    )
+    assert Handler._find_checkpoint_content(checkpoint_distribution, sha256, "f.deb") == ca
+
+
+@pytest.mark.django_db
+def test_handle_checkpoint_digest_url_is_guarded(
+    tmp_path, checkpoint_distribution, checkpoint_publication_1
+):
+    """The distribution's content guard also protects its digest-based URLs."""
+    ca = _create_content_artifact(tmp_path, "f.deb")
+    PublishedArtifact.objects.create(
+        relative_path="pool/f.deb", content_artifact=ca, publication=checkpoint_publication_1
+    )
+    checkpoint_distribution.content_guard = HeaderContentGuard.objects.create(
+        name=str(uuid.uuid4()), header_name="x-token", header_value="secret"
+    )
+    checkpoint_distribution.save()
+    path = f"{checkpoint_distribution.base_path}/sha256/{ca.artifact.sha256}/f.deb"
+    handler = Handler()
+    handler._serve_content_artifact = AsyncMock()
+
+    def get(headers=None):
+        # Each request gets its own context, as in the content app.
+        request = make_mocked_request("GET", f"/{path}", headers=headers)
+        return copy_context().run(async_to_sync(handler._match_and_stream), path, request)
+
+    with pytest.raises(HTTPForbidden):
+        get()
+    handler._serve_content_artifact.assert_not_called()
+
+    get(headers={"x-token": b64encode(b"secret").decode()})
+    assert handler._serve_content_artifact.call_args[0][0] == ca
+
+
+@pytest.mark.django_db
+def test_handle_checkpoint_redirects_escape_paths(
+    tmp_path,
+    checkpoint_distribution,
+    checkpoint_publication_1,
+):
+    """Characters that have a meaning in URLs are escaped in checkpoint redirects."""
+    ca = _create_content_artifact(tmp_path, "a#b?c%41.deb")
+    PublishedArtifact.objects.create(
+        relative_path="pool/a#b?c%41.deb", content_artifact=ca, publication=checkpoint_publication_1
+    )
+    request_ts = Handler._format_checkpoint_timestamp(checkpoint_publication_1.pulp_created)
+    with pytest.raises(HTTPFound) as excinfo:
+        Handler._select_checkpoint_publication(
+            checkpoint_distribution, f"{request_ts}/pool/a#b?c%41.deb"
+        )
+    assert str(excinfo.value.location).endswith(f"/sha256/{ca.artifact.sha256}/a%23b%3Fc%2541.deb")
+
+    request_ts = Handler._format_checkpoint_timestamp(
+        checkpoint_publication_1.pulp_created + timedelta(seconds=1)
+    )
+    with pytest.raises(HTTPMovedPermanently) as excinfo:
+        Handler._select_checkpoint_publication(checkpoint_distribution, f"{request_ts}/x%41y.txt")
+    assert str(excinfo.value.location).endswith("/x%2541y.txt")
 
 
 @pytest.mark.asyncio
