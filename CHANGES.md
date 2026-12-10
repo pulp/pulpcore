@@ -8,6 +8,76 @@
 
 [//]: # (towncrier release notes start)
 
+## 3.126.0 (2026-12-09) {: #3.126.0 }
+
+### REST API {: #3.126.0-rest-api }
+
+#### Bugfixes {: #3.126.0-rest-api-bugfix }
+
+- Fixed directory listings of large repositories loading a full model instance for every file under the listed path.
+  [#7745](https://github.com/pulp/pulpcore/issues/7745)
+- Fixed proxying large S3 and Azure artifacts without buffering their complete contents.
+  [#7806](https://github.com/pulp/pulpcore/issues/7806)
+- Fixed a memory leak in the content app: every file streamed from a remote left its downloader factory, remote and HTTP session in memory until the process exited.
+  [#8344](https://github.com/pulp/pulpcore/issues/8344)
+- Fixed a race condition during concurrent on-demand downloads where unlinking an already-moved temporary artifact raised FileNotFoundError and aborted client transfers.
+  [#8383](https://github.com/pulp/pulpcore/issues/8383)
+- Fixed task diagnostic artifacts being stored in the wrong domain.
+  [#8401](https://github.com/pulp/pulpcore/issues/8401)
+- Fixed pulp-api rejecting large client certificate headers with 431 errors by raising gunicorn's default `limit_request_field_size` from 8190 to 32768 bytes, so Post-Quantum (PQC) certificates forwarded by a reverse proxy are accepted.
+- Preserved existing default storage configurations using supported django-storages backend paths.
+- Reduced memory consumption when reclaiming space from large repositories.
+
+### Plugin API {: #3.126.0-plugin-api }
+
+#### Features {: #3.126.0-plugin-api-feature }
+
+- Added unversioned repositories (tech preview), which plugins can support by exposing the `versioned` field on their repository serializer.
+
+#### Bugfixes {: #3.126.0-plugin-api-bugfix }
+
+- Fixed a regression in 3.125.0 where `ArtifactResponse` failed with `SynchronousOnlyOperation` when given an Artifact without a preloaded `pulp_domain`.
+
+#### Deprecations {: #3.126.0-plugin-api-deprecation }
+
+- Passing an Artifact without a preloaded `pulp_domain` to `ArtifactResponse` is deprecated. Use `select_related("pulp_domain")` or pass `storage=`.
+
+### Pulp File {: #3.126.0-pulp-file }
+
+#### Features {: #3.126.0-pulp-file-feature }
+
+- Added unversioned file repositories (tech preview), which serve content without repository versions.
+
+### Pulp Cert Guard {: #3.126.0-pulp-cert-guard }
+
+No significant changes.
+
+---
+
+## 3.125.3 (2026-12-09) {: #3.125.3 }
+
+### REST API {: #3.125.3-rest-api }
+
+#### Bugfixes {: #3.125.3-rest-api-bugfix }
+
+- Fixed task diagnostic artifacts being stored in the wrong domain.
+  [#8401](https://github.com/pulp/pulpcore/issues/8401)
+- Fixed pulp-api rejecting large client certificate headers with 431 errors by raising gunicorn's default `limit_request_field_size` from 8190 to 32768 bytes, so Post-Quantum (PQC) certificates forwarded by a reverse proxy are accepted.
+
+### Plugin API {: #3.125.3-plugin-api }
+
+No significant changes.
+
+### Pulp File {: #3.125.3-pulp-file }
+
+No significant changes.
+
+### Pulp Cert Guard {: #3.125.3-pulp-cert-guard }
+
+No significant changes.
+
+---
+
 ## 3.125.2 (2026-12-03) {: #3.125.2 }
 
 ### REST API {: #3.125.2-rest-api }
@@ -526,6 +596,31 @@ No significant changes.
 No significant changes.
 
 ### Pulp Cert Guard {: #3.119.0-pulp-cert-guard }
+
+No significant changes.
+
+---
+
+## 3.118.10 (2026-12-09) {: #3.118.10 }
+
+### REST API {: #3.118.10-rest-api }
+
+#### Bugfixes {: #3.118.10-rest-api-bugfix }
+
+- Fixed task diagnostic artifacts being stored in the wrong domain.
+  [#8401](https://github.com/pulp/pulpcore/issues/8401)
+- Fixed pulp-api rejecting large client certificate headers with 431 errors by raising gunicorn's default `limit_request_field_size` from 8190 to 32768 bytes, so Post-Quantum (PQC) certificates forwarded by a reverse proxy are accepted.
+- Reduced memory consumption when reclaiming space from large repositories.
+
+### Plugin API {: #3.118.10-plugin-api }
+
+No significant changes.
+
+### Pulp File {: #3.118.10-pulp-file }
+
+No significant changes.
+
+### Pulp Cert Guard {: #3.118.10-pulp-cert-guard }
 
 No significant changes.
 
@@ -1883,6 +1978,29 @@ No significant changes.
 No significant changes.
 
 ### Pulp Cert Guard {: #3.106.0-pulp-cert-guard }
+
+No significant changes.
+
+---
+
+## 3.105.30 (2026-12-09) {: #3.105.30 }
+
+### REST API {: #3.105.30-rest-api }
+
+#### Bugfixes {: #3.105.30-rest-api-bugfix }
+
+- Fixed pulp-api rejecting large client certificate headers with 431 errors by raising gunicorn's default `limit_request_field_size` from 8190 to 32768 bytes, so Post-Quantum (PQC) certificates forwarded by a reverse proxy are accepted.
+- Reduced memory consumption when reclaiming space from large repositories.
+
+### Plugin API {: #3.105.30-plugin-api }
+
+No significant changes.
+
+### Pulp File {: #3.105.30-pulp-file }
+
+No significant changes.
+
+### Pulp Cert Guard {: #3.105.30-pulp-cert-guard }
 
 No significant changes.
 
@@ -3559,6 +3677,28 @@ No significant changes.
 No significant changes.
 
 ### Pulp Cert Guard {: #3.86.0-pulp-cert-guard }
+
+No significant changes.
+
+---
+
+## 3.85.39 (2026-12-09) {: #3.85.39 }
+
+### REST API {: #3.85.39-rest-api }
+
+#### Bugfixes {: #3.85.39-rest-api-bugfix }
+
+- Reduced memory consumption when reclaiming space from large repositories.
+
+### Plugin API {: #3.85.39-plugin-api }
+
+No significant changes.
+
+### Pulp File {: #3.85.39-pulp-file }
+
+No significant changes.
+
+### Pulp Cert Guard {: #3.85.39-pulp-cert-guard }
 
 No significant changes.
 
