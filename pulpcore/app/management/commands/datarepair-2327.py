@@ -7,6 +7,7 @@ from django.db import connection
 from django.db.models import Q
 from django.utils.encoding import force_bytes, force_str
 
+from pulpcore.app.encryption import load_fernet
 from pulpcore.app.models import Remote
 
 
@@ -35,7 +36,7 @@ class Command(BaseCommand):
         fields = ("username", "password", "proxy_username", "proxy_password", "client_key")
 
         with open(settings.DB_ENCRYPTION_KEY, "rb") as key_file:
-            fernet = cryptography.fernet.Fernet(key_file.read())
+            fernet = load_fernet(key_file.read())
 
         possibly_affected_remotes = (
             Q(username__isnull=False)
