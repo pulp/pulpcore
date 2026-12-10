@@ -79,6 +79,9 @@ STORAGES = {
 
 REDIRECT_TO_OBJECT_STORAGE = True
 
+# Experimental opt-in by provider for non-default Domains.
+DOMAIN_STORAGE_OBSTORE_BACKENDS = []
+
 WORKING_DIRECTORY = DEPLOY_ROOT / "tmp"
 FILE_UPLOAD_TEMP_DIR = WORKING_DIRECTORY
 

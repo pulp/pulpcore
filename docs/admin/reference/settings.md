@@ -135,6 +135,16 @@ Overview of the integration with Pulp:
 
 Pulp defines the following settings itself:
 
+### DOMAIN_STORAGE_OBSTORE_BACKENDS
+
+Experimental. Defaults to `[]`. List the non-default Domain storage providers that should use
+django-obstore, for example `["s3"]` or `["s3", "azure"]`. Other providers continue to use their
+existing implementation. The setting applies to every Domain using a selected provider and
+must agree across API, content, and worker processes.
+
+See [the django-obstore storage guide](site:pulpcore/docs/admin/guides/configure-pulp/configure-storages/#try-django-obstore)
+for installation, compatibility, and default Domain configuration.
+
 ### ACCESS_POLICIES
 
 !!! note
