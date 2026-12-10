@@ -1,0 +1,1 @@
+Fixed loading of DB_ENCRYPTION_KEY files containing "+" or "/" with cryptography>=51.
