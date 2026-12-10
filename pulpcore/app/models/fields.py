@@ -4,13 +4,14 @@ import os
 from functools import lru_cache
 from gettext import gettext as _
 
-from cryptography.fernet import Fernet, MultiFernet
+from cryptography.fernet import MultiFernet
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 from django.db.models import FileField, JSONField, Lookup
 from django.db.models.fields import Field, TextField
 from django.utils.encoding import force_bytes, force_str
 
+from pulpcore.app.encryption import load_fernet
 from pulpcore.app.files import TemporaryDownloadedFile
 
 _logger = logging.getLogger(__name__)
@@ -23,7 +24,7 @@ def _fernet():
     with open(settings.DB_ENCRYPTION_KEY, "rb") as key_file:
         return MultiFernet(
             [
-                Fernet(key.strip())
+                load_fernet(key)
                 for key in key_file.readlines()
                 if not key.startswith(b"#") and key.strip() != b""
             ]
