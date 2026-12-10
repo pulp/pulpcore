@@ -513,7 +513,7 @@ class DistributionWithContentFilter(Filter):
         content = NamedModelViewSet.get_resource(value)
         versions = RepositoryVersion.objects.with_content([content.pk]).values_list("pk", flat=True)
         repositories = RepositoryContent.objects.filter(
-            content_id=content.pk, version_added__isnull=True
+            content_id=content.pk, version_added__isnull=True, removed_seq__isnull=True
         ).values_list("repository_id", flat=True)
 
         distributions = chain(
