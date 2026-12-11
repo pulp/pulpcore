@@ -62,7 +62,7 @@ def reverse(viewname, args=None, kwargs=None, request=None, relative_url=True, *
     """
     kwargs = kwargs or {}
     if settings.ENABLE_V4_API:
-        kwargs["version"] = current_pulp_api_version.get()
+        kwargs["pulp_api_version"] = current_pulp_api_version.get()
     if settings.DOMAIN_ENABLED:
         kwargs.setdefault("pulp_domain", get_domain().name)
     if settings.API_ROOT_REWRITE_HEADER:
