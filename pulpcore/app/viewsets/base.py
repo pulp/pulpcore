@@ -203,7 +203,7 @@ class NamedModelViewSet(viewsets.GenericViewSet):
                         kwargs["pulp_domain__name"] = value
                 elif key == "api_root":
                     continue
-                elif key == "version":  # Skip API-version for finding model-instance
+                elif key == "pulp_api_version":  # Skip API-version for finding model-instance
                     continue
                 else:
                     kwargs[key] = value
