@@ -34,13 +34,13 @@ from rest_framework.schemas.utils import get_pk_description
 
 from pulpcore.app.apps import pulp_plugin_configs
 from pulpcore.app.loggers import deprecation_logger
-from pulpcore.plugin.find_url import find_api_root
+from pulpcore.plugin.find_url import API_VERSION_SLUG, find_api_root
 
 # Get the API-ROOT for this installation
 # We handle V3 seperately, since it existed before the "we can support multiple versions" work
 
 if settings.ENABLE_V4_API:
-    _unused, FULL_API_PATH_NOFRONT = find_api_root(lstrip=True, version="<str:version>")
+    _unused, FULL_API_PATH_NOFRONT = find_api_root(lstrip=True, version=API_VERSION_SLUG)
     _unused, V3_PATH_NOFRONT = find_api_root(lstrip=True, version="v3")
 else:
     # "Hardcoded" 'v3' for version, everywhere
@@ -421,7 +421,7 @@ class PulpSchemaGenerator(SchemaGenerator):
                 path = path.replace("{api_root}", settings.API_ROOT.strip("/"))
 
             if settings.ENABLE_V4_API:
-                path = path.replace("{version}", in_version)
+                path = path.replace("{pulp_api_version}", in_version)
 
             if input_request is None or "pk_path" not in query_params:
                 path = self.convert_endpoint_path_params(path, view, schema)
