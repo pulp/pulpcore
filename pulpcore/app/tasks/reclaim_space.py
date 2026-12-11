@@ -1,5 +1,8 @@
+from functools import partial
+from itertools import islice
 from logging import getLogger
 
+from django.db import transaction
 from django.db.models import F, Func
 from django.db.models.deletion import ProtectedError
 
@@ -15,6 +18,23 @@ from pulpcore.app.models import (
 from pulpcore.app.util import get_domain
 
 log = getLogger(__name__)
+
+
+def _unlink_files(files, storage):
+    for name in files:
+        storage.delete(name)
+
+
+def _delete_artifacts_individually(artifact_pks):
+    deleted = 0
+    for artifact in Artifact.objects.filter(pk__in=artifact_pks):
+        try:
+            artifact.delete()
+        except ProtectedError as error:
+            log.debug(error)
+        else:
+            deleted += 1
+    return deleted
 
 
 def reclaim_space(repo_pks, keeplist_rv_pks=None, force=False, **kwargs):
@@ -70,47 +90,31 @@ def reclaim_space(repo_pks, keeplist_rv_pks=None, force=False, **kwargs):
     artifact_pks = ca_qs.order_by().values_list("artifact_id", flat=True).distinct()
     batch_size = 1000
 
-    progress_bar = ProgressReport(
+    with ProgressReport(
         message="Reclaim disk space",
         total=artifact_pks.count(),
         code="reclaim-space.artifact",
-        done=0,
-        state="running",
-    )
-    progress_bar.save()
-
-    counter = 0
-    interval = 100
-    # Keep artifact ID memory bounded by fetching ordered batches and resuming after
-    # the last ID without retaining previously processed IDs.
-    last_pk = None
-    while True:
-        batch = artifact_pks
-        if last_pk is not None:
-            batch = batch.filter(artifact_id__gt=last_pk)
-        batch = list(batch.order_by("artifact_id")[:batch_size])
-        if not batch:
-            break
-        last_pk = batch[-1]
-        # Clear every eligible link to each artifact before attempting deletion.
-        ca_qs.filter(artifact_id__in=batch).update(artifact=None)
-        artifacts_to_delete = Artifact.objects.filter(pk__in=batch)
-
-        for artifact in artifacts_to_delete.iterator():
+    ) as progress_bar:
+        # Process artifacts in batches
+        stream = ca_qs.values_list("pk", "artifact_id").iterator(chunk_size=batch_size)
+        while batch := list(islice(stream, batch_size)):
+            # Clear every eligible link to each artifact before attempting deletion.
+            ContentArtifact.objects.filter(pk__in=[ca_pk for ca_pk, _ in batch]).update(
+                artifact=None
+            )
+            batch_artifact_pks = {artifact_pk for _, artifact_pk in batch}
+            # Artifacts still referenced by an ineligible association must survive, as the
+            # per-object PROTECT check would have skipped them.
+            safe = Artifact.objects.filter(
+                pk__in=batch_artifact_pks, content_memberships__isnull=True
+            )
+            files = list(safe.values_list("file", flat=True))
+            storage = get_domain().get_storage()
             try:
-                # we need to manually call delete() because it cleans up the file on the filesystem
-                artifact.delete()
-            except ProtectedError as e:
-                # Rarely artifact could be shared between two different content units.
-                # Just log and skip the artifact deletion in this case
-                log.debug(e)
+                deleted, _ = safe.delete()
+            except ProtectedError:
+                # A concurrent task linked one of these artifacts after the reference query.
+                deleted = _delete_artifacts_individually(batch_artifact_pks)
             else:
-                progress_bar.done += 1
-                counter += 1
-
-            if counter >= interval:
-                progress_bar.save()
-                counter = 0
-
-    progress_bar.state = "completed"
-    progress_bar.save()
+                transaction.on_commit(partial(_unlink_files, files, storage))
+            progress_bar.increase_by(deleted)
