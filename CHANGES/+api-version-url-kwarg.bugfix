@@ -1,0 +1,1 @@
+Fixed 404s on plugin endpoints with a `version` URL parameter when `ENABLE_V4_API` is enabled.

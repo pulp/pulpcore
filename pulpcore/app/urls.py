@@ -28,7 +28,7 @@ from pulpcore.app.viewsets import (
     OrphansCleanupViewset,
     ReclaimSpaceViewSet,
 )
-from pulpcore.plugin.find_url import find_api_root
+from pulpcore.plugin.find_url import API_VERSION_SLUG, find_api_root
 
 HUNDRED_DAYS = 100 * 24 * 60 * 60
 
@@ -51,7 +51,7 @@ def _setup_vars(vers=settings.REST_FRAMEWORK.get("DEFAULT_VERSION", "v3")):
 
 
 if settings.ENABLE_V4_API:
-    VERSIONS = [r"<str:version>"]
+    VERSIONS = [API_VERSION_SLUG]
 else:
     VERSIONS = [r"v3"]
 

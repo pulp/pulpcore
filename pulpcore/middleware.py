@@ -189,7 +189,7 @@ class ApiVersionMiddleware:
             current_pulp_api_version.reset(token)
 
     def process_view(self, request, view_func, view_args, view_kwargs):
-        version = view_kwargs.get("version")
+        version = view_kwargs.get("pulp_api_version")
         if version:
             current_pulp_api_version.set(version)
         return None
