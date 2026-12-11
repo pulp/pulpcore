@@ -192,6 +192,7 @@ REST_FRAMEWORK = {
     ),
     "UPLOADED_FILES_USE_URL": False,
     "DEFAULT_VERSIONING_CLASS": "rest_framework.versioning.URLPathVersioning",
+    "VERSION_PARAM": "pulp_api_version",
     "DEFAULT_SCHEMA_CLASS": "pulpcore.openapi.PulpAutoSchema",
 }
 
@@ -626,7 +627,7 @@ def enable_v4_hook(settings):
 
 
 def api_root_hook(settings):
-    # protocol://host:port/{API_ROOT}{domain}/api/{version}/
+    # protocol://host:port/{API_ROOT}{domain}/api/{pulp_api_version}/
     # All of the below are DEPRECATED, and should be replaced by calling
     # pulpcore.plugin.find_url.find_api_root() (q.v.)
     if settings.API_ROOT_REWRITE_HEADER:
