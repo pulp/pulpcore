@@ -46,7 +46,7 @@ jobs:
 
       - name: "Install python dependencies"
         run: |
-          uv pip install bump-my-version packaging -r plugin_template/requirements.txt
+          uv pip install bump-my-version -r plugin_template/requirements.txt
 
       - name: "Setting secrets"
         working-directory: "pulpcore"
