@@ -139,7 +139,7 @@ No significant changes.
 
 - Fixed responses for a distribution being cached from the previous repository version, and served until the cache entry expired, when they were requested while a new version was being created.
   [#8246](https://github.com/pulp/pulpcore/issues/8246)
-- Fixed file downloader path sanitation. CVE-2026-90959
+- Fixed file downloader path sanitation. CVE-2026-90959 (thanks to Sathwik Yadlapati for noting we'd missed backporting this fix to 3.118!)
 
 ### Plugin API {: #3.118.5-plugin-api }
 
@@ -1223,7 +1223,7 @@ No significant changes.
 
 #### Misc {: #3.108.0-pulp-file-misc }
 
-- 
+-
 
 ### Pulp Cert Guard {: #3.108.0-pulp-cert-guard }
 
@@ -2170,7 +2170,7 @@ No significant changes.
 
 #### Misc {: #3.100.0-rest-api-misc }
 
-- 
+-
 
 ### Plugin API {: #3.100.0-plugin-api }
 
@@ -2239,7 +2239,7 @@ No significant changes.
 
 #### Misc {: #3.95.1-rest-api-misc }
 
-- 
+-
 
 ### Plugin API {: #3.95.1-plugin-api }
 
@@ -3406,7 +3406,7 @@ No significant changes.
 
 #### Misc {: #3.85.4-rest-api-misc }
 
-- 
+-
 
 ### Plugin API {: #3.85.4-plugin-api }
 
@@ -4818,7 +4818,7 @@ No significant changes.
 
 #### Misc {: #3.73.20-rest-api-misc }
 
-- 
+-
 
 ### Plugin API {: #3.73.20-plugin-api }
 
@@ -6432,7 +6432,7 @@ No significant changes.
 
 #### Misc {: #3.63.27-rest-api-misc }
 
-- 
+-
 
 ### Plugin API {: #3.63.27-plugin-api }
 
@@ -8384,7 +8384,7 @@ No significant changes.
 
 #### Misc {: #3.49.48-rest-api-misc }
 
-- 
+-
 
 ### Plugin API {: #3.49.48-plugin-api }
 
