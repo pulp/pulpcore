@@ -109,7 +109,7 @@ class ArtifactResponse(StreamResponse):
             self.content_type = "application/octet-stream"
 
         status = self._status
-        file_size = self._file.size
+        file_size = self._artifact.size
         count = file_size
 
         start = None
