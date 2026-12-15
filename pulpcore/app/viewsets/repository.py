@@ -76,7 +76,7 @@ class RepositoryContentFilter(Filter):
         if self.latest:
             return qs.filter(
                 pk__in=RepositoryContent.objects.filter(
-                    version_removed=None, content__pk=content.pk
+                    version_removed=None, removed_seq=None, content__pk=content.pk
                 ).values_list("repository__pk", flat=True)
             )
         else:

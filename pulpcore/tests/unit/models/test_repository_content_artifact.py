@@ -33,8 +33,9 @@ def _add(repository, *content):
 
 
 def _is_member(repository, content):
+    # Tombstones of removed content are left out
     return RepositoryContent.objects.filter(
-        repository=repository, content=content, version_added__isnull=True
+        repository=repository, content=content, version_added__isnull=True, removed_seq__isnull=True
     ).exists()
 
 
@@ -76,6 +77,10 @@ def test_replace_path_removes_displaced_content(repository):
     assert _leaf(repository, "p").content_artifact.content_id == second.pk
     assert not _is_member(repository, first)
     assert _is_member(repository, second)
+    # The displaced content is kept as a tombstone
+    assert RepositoryContent.objects.get(
+        repository=repository, content=first, removed_seq__isnull=False
+    )
 
 
 def test_add_same_path_twice_in_one_call_is_rejected(repository):
