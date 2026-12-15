@@ -284,7 +284,7 @@ def test_content_redirect_signs_disposition_and_keeps_secure_headers(monkeypatch
     monkeypatch.setattr("pulpcore.content.handler.get_domain", lambda: domain)
     content_artifact = SimpleNamespace(
         relative_path="nested/1.iso",
-        artifact=SimpleNamespace(file=SimpleNamespace(name="artifact/abc", size=3)),
+        artifact=SimpleNamespace(file=SimpleNamespace(name="artifact/abc", size=2), size=3),
     )
 
     response = Handler()._build_response_from_content_artifact(
@@ -297,6 +297,7 @@ def test_content_redirect_signs_disposition_and_keeps_secure_headers(monkeypatch
     assert response.headers["Content-Security-Policy"] == "default-src 'none'; sandbox"
     assert response.headers["X-Content-Type-Options"] == "nosniff"
     assert response.headers["Cache-Control"] == "no-store"
+    assert response.headers["X-PULP-ARTIFACT-SIZE"] == "3"
 
 
 def test_s3_signed_url_translates_headers_and_method():

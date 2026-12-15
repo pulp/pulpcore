@@ -1284,7 +1284,7 @@ class Handler:
         artifact_name = artifact_file.name
         domain = get_domain()
         storage = domain.get_storage()
-        headers["X-PULP-ARTIFACT-SIZE"] = str(artifact_file.size)
+        headers["X-PULP-ARTIFACT-SIZE"] = str(content_artifact.artifact.size)
 
         if domain.storage_backend == STORAGE_BACKENDS.FILESYSTEM:
             path = storage.path(artifact_name)
