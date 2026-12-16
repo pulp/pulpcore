@@ -8,6 +8,35 @@
 
 [//]: # (towncrier release notes start)
 
+## 3.118.11 (2026-12-16) {: #3.118.11 }
+
+### REST API {: #3.118.11-rest-api }
+
+#### Bugfixes {: #3.118.11-rest-api-bugfix }
+
+- Fixed 404s on plugin endpoints with a `version` URL parameter when `ENABLE_V4_API` is enabled.
+- Fixed loading of DB_ENCRYPTION_KEY files containing "+" or "/" with cryptography>=51.
+- Fixed replicate() deleting temporary TLS files before pulp-glue could use them, and stopped leaking PULP_CA_BUNDLE into later worker tasks.
+- Fixed validation of user input for associating a user with a group that led to an arbitrary information oracle about that user's database fields. CVE-2026-119380
+- Marked credential fields in the azure storage serializer as write only. CVE-2026-142554
+- Orphan cleanup with `content_hrefs` now deletes only artifacts associated with the selected content.
+
+### Plugin API {: #3.118.11-plugin-api }
+
+#### Bugfixes {: #3.118.11-plugin-api-bugfix }
+
+- Renamed the API version URL kwarg from `version` to `pulp_api_version` to avoid collisions with plugin URL kwargs.
+
+### Pulp File {: #3.118.11-pulp-file }
+
+No significant changes.
+
+### Pulp Cert Guard {: #3.118.11-pulp-cert-guard }
+
+No significant changes.
+
+---
+
 ## 3.118.10 (2026-12-09) {: #3.118.10 }
 
 ### REST API {: #3.118.10-rest-api }
