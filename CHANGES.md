@@ -8,6 +8,35 @@
 
 [//]: # (towncrier release notes start)
 
+## 3.126.1 (2026-12-16) {: #3.126.1 }
+
+### REST API {: #3.126.1-rest-api }
+
+#### Bugfixes {: #3.126.1-rest-api-bugfix }
+
+- Fixed serving gzip-compressed S3 artifacts and byte ranges through Pulp.
+  [#8425](https://github.com/pulp/pulpcore/issues/8425)
+- Fixed 404s on plugin endpoints with a `version` URL parameter when `ENABLE_V4_API` is enabled.
+- Fixed loading of DB_ENCRYPTION_KEY files containing "+" or "/" with cryptography>=51.
+- Fixed validation of user input for associating a user with a group that led to an arbitrary information oracle about that user's database fields. CVE-2026-119380
+- Marked credential fields in the azure storage serializer as write only. CVE-2026-142554
+
+### Plugin API {: #3.126.1-plugin-api }
+
+#### Bugfixes {: #3.126.1-plugin-api-bugfix }
+
+- Renamed the API version URL kwarg from `version` to `pulp_api_version` to avoid collisions with plugin URL kwargs.
+
+### Pulp File {: #3.126.1-pulp-file }
+
+No significant changes.
+
+### Pulp Cert Guard {: #3.126.1-pulp-cert-guard }
+
+No significant changes.
+
+---
+
 ## 3.126.0 (2026-12-09) {: #3.126.0 }
 
 ### REST API {: #3.126.0-rest-api }

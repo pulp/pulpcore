@@ -1,1 +1,0 @@
-Fixed serving gzip-compressed S3 artifacts and byte ranges through Pulp.
