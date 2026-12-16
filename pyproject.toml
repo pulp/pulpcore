@@ -79,7 +79,7 @@ kafka = [
   "confluent-kafka>=2.4.0,<2.17.0",
 ]
 diagnostics = ["pyinstrument~=5.0", "memray~=1.17"]
-uvloop = ["uvloop>=0.20,<0.24"]
+uvloop = ["uvloop>=0.20,<0.25"]
 
 [project.urls]
 Homepage = "https://pulpproject.org"
