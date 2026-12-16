@@ -8,6 +8,31 @@
 
 [//]: # (towncrier release notes start)
 
+## 3.85.40 (2026-12-16) {: #3.85.40 }
+
+### REST API {: #3.85.40-rest-api }
+
+#### Bugfixes {: #3.85.40-rest-api-bugfix }
+
+- Fixed loading of DB_ENCRYPTION_KEY files containing "+" or "/" with cryptography>=51.
+- Fixed validation of user input for associating a user with a group that led to an arbitrary information oracle about that user's database fields. CVE-2026-119380
+- Marked credential fields in the azure storage serializer as write only. CVE-2026-142554
+- Orphan cleanup with `content_hrefs` now deletes only artifacts associated with the selected content.
+
+### Plugin API {: #3.85.40-plugin-api }
+
+No significant changes.
+
+### Pulp File {: #3.85.40-pulp-file }
+
+No significant changes.
+
+### Pulp Cert Guard {: #3.85.40-pulp-cert-guard }
+
+No significant changes.
+
+---
+
 ## 3.85.39 (2026-12-09) {: #3.85.39 }
 
 ### REST API {: #3.85.39-rest-api }
