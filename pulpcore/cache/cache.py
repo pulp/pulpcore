@@ -114,10 +114,19 @@ class Cache:
         key and base_key should not both be lists
         """
         base_key = base_key or self.default_base_key
-        if key:
-            return self.redis.hdel(base_key, key)
+        if key is not None:
+            if isinstance(key, str):
+                if not key:
+                    return 0
+                return self.redis.hdel(base_key, key)
+            keys = list(key)
+            if not keys:
+                return 0
+            return self.redis.hdel(base_key, *keys)
         if isinstance(base_key, str):
             base_key = [base_key]
+        if not base_key:
+            return 0
         return self.redis.delete(*base_key)
 
 
@@ -297,10 +306,19 @@ class AsyncCache:
         key and base_key should not both be lists
         """
         base_key = base_key or self.default_base_key
-        if key:
-            return await self.redis.hdel(base_key, key)
+        if key is not None:
+            if isinstance(key, str):
+                if not key:
+                    return 0
+                return await self.redis.hdel(base_key, key)
+            keys = list(key)
+            if not keys:
+                return 0
+            return await self.redis.hdel(base_key, *keys)
         if isinstance(base_key, str):
             base_key = [base_key]
+        if not base_key:
+            return 0
         return await self.redis.delete(*base_key)
 
 

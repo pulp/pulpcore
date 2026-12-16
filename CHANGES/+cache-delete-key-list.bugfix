@@ -1,0 +1,1 @@
+Fixed `Cache.delete` and `AsyncCache.delete` failing when passed a list of keys and wiping the entire hash when passed an empty key.
