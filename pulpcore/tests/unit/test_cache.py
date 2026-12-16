@@ -3,7 +3,7 @@ from time import sleep
 import pytest
 
 import pulpcore.app.redis_connection
-from pulpcore.cache import Cache
+from pulpcore.cache import AsyncCache, Cache
 
 
 @pytest.fixture
@@ -107,3 +107,43 @@ def test_clear(pulp_redisdb):
     cache.redis.flushdb()
     for key, _, base_key in tuples:
         assert not cache.exists(key, base_key=base_key)
+
+
+def test_delete_key_list(pulp_redisdb):
+    """Tests deleting multiple specific fields from a single hash without dropping the hash."""
+    cache = Cache()
+    cache.set("k1", "v1", base_key="base1")
+    cache.set("k2", "v2", base_key="base1")
+    cache.set("k3", "v3", base_key="base1")
+
+    deleted = cache.delete(["k1", "k2"], base_key="base1")
+    assert deleted == 2
+    assert not cache.exists("k1", base_key="base1")
+    assert not cache.exists("k2", base_key="base1")
+    assert cache.get("k3", base_key="base1") == b"v3"
+
+
+def test_delete_empty_key_does_not_flush_hash(pulp_redisdb):
+    """Passing an empty key collection or empty string must not delete the entire hash."""
+    cache = Cache()
+    cache.set("k1", "v1", base_key="base1")
+
+    assert cache.delete([], base_key="base1") == 0
+    assert cache.delete("", base_key="base1") == 0
+    assert cache.get("k1", base_key="base1") == b"v1"
+
+
+@pytest.mark.asyncio
+async def test_async_delete_key_list_and_empty_key(pulp_redisdb):
+    """Tests async per-field list deletion and empty key handling."""
+    cache = AsyncCache()
+    await cache.set("k1", "v1", base_key="base1")
+    await cache.set("k2", "v2", base_key="base1")
+    await cache.set("keep", "vk", base_key="base1")
+
+    assert await cache.delete([], base_key="base1") == 0
+    assert await cache.delete("", base_key="base1") == 0
+    assert await cache.delete(["k1", "k2"], base_key="base1") == 2
+    assert not await cache.exists("k1", base_key="base1")
+    assert not await cache.exists("k2", base_key="base1")
+    assert await cache.get("keep", base_key="base1") == b"vk"
