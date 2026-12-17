@@ -108,7 +108,8 @@ DIRECTORY_LISTING_TEMPLATE = Template(
 {% endfor -%}
 </pre><hr></body>
 </html>
-"""
+""",
+    autoescape=True,
 )
 
 
