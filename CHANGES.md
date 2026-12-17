@@ -8,6 +8,28 @@
 
 [//]: # (towncrier release notes start)
 
+## 3.118.12 (2026-12-17) {: #3.118.12 }
+
+### REST API {: #3.118.12-rest-api }
+
+#### Bugfixes {: #3.118.12-rest-api-bugfix }
+
+- The content app's directory listing now escapes the rendered path, preventing XSS via crafted base_path values.
+
+### Plugin API {: #3.118.12-plugin-api }
+
+No significant changes.
+
+### Pulp File {: #3.118.12-pulp-file }
+
+No significant changes.
+
+### Pulp Cert Guard {: #3.118.12-pulp-cert-guard }
+
+No significant changes.
+
+---
+
 ## 3.118.11 (2026-12-16) {: #3.118.11 }
 
 ### REST API {: #3.118.11-rest-api }
