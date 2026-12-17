@@ -1,1 +1,0 @@
-The content app's directory listing now escapes the rendered path, preventing XSS via crafted base_path values.
