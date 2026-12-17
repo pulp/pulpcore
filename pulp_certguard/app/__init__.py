@@ -6,6 +6,6 @@ class PulpCertGuardPluginAppConfig(PulpPluginAppConfig):
 
     name = "pulp_certguard.app"
     label = "certguard"
-    version = "3.126.2"
+    version = "3.126.3.dev"
     python_package_name = "pulpcore"
     domain_compatible = True
