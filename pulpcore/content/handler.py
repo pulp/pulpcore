@@ -437,7 +437,8 @@ class Handler:
 {% endfor -%}
 </pre><hr></body>
 </html>
-"""
+""",
+            autoescape=True,
         )
         return template.render(
             dir_list=sorted(directory_list),
