@@ -8,6 +8,35 @@
 
 [//]: # (towncrier release notes start)
 
+## 3.126.1 (2026-12-16) {: #3.126.1 }
+
+### REST API {: #3.126.1-rest-api }
+
+#### Bugfixes {: #3.126.1-rest-api-bugfix }
+
+- Fixed serving gzip-compressed S3 artifacts and byte ranges through Pulp.
+  [#8425](https://github.com/pulp/pulpcore/issues/8425)
+- Fixed 404s on plugin endpoints with a `version` URL parameter when `ENABLE_V4_API` is enabled.
+- Fixed loading of DB_ENCRYPTION_KEY files containing "+" or "/" with cryptography>=51.
+- Fixed validation of user input for associating a user with a group that led to an arbitrary information oracle about that user's database fields. CVE-2026-119380
+- Marked credential fields in the azure storage serializer as write only. CVE-2026-142554
+
+### Plugin API {: #3.126.1-plugin-api }
+
+#### Bugfixes {: #3.126.1-plugin-api-bugfix }
+
+- Renamed the API version URL kwarg from `version` to `pulp_api_version` to avoid collisions with plugin URL kwargs.
+
+### Pulp File {: #3.126.1-pulp-file }
+
+No significant changes.
+
+### Pulp Cert Guard {: #3.126.1-pulp-cert-guard }
+
+No significant changes.
+
+---
+
 ## 3.126.0 (2026-12-09) {: #3.126.0 }
 
 ### REST API {: #3.126.0-rest-api }
@@ -596,6 +625,35 @@ No significant changes.
 No significant changes.
 
 ### Pulp Cert Guard {: #3.119.0-pulp-cert-guard }
+
+No significant changes.
+
+---
+
+## 3.118.11 (2026-12-16) {: #3.118.11 }
+
+### REST API {: #3.118.11-rest-api }
+
+#### Bugfixes {: #3.118.11-rest-api-bugfix }
+
+- Fixed 404s on plugin endpoints with a `version` URL parameter when `ENABLE_V4_API` is enabled.
+- Fixed loading of DB_ENCRYPTION_KEY files containing "+" or "/" with cryptography>=51.
+- Fixed replicate() deleting temporary TLS files before pulp-glue could use them, and stopped leaking PULP_CA_BUNDLE into later worker tasks.
+- Fixed validation of user input for associating a user with a group that led to an arbitrary information oracle about that user's database fields. CVE-2026-119380
+- Marked credential fields in the azure storage serializer as write only. CVE-2026-142554
+- Orphan cleanup with `content_hrefs` now deletes only artifacts associated with the selected content.
+
+### Plugin API {: #3.118.11-plugin-api }
+
+#### Bugfixes {: #3.118.11-plugin-api-bugfix }
+
+- Renamed the API version URL kwarg from `version` to `pulp_api_version` to avoid collisions with plugin URL kwargs.
+
+### Pulp File {: #3.118.11-pulp-file }
+
+No significant changes.
+
+### Pulp Cert Guard {: #3.118.11-pulp-cert-guard }
 
 No significant changes.
 
@@ -1978,6 +2036,31 @@ No significant changes.
 No significant changes.
 
 ### Pulp Cert Guard {: #3.106.0-pulp-cert-guard }
+
+No significant changes.
+
+---
+
+## 3.105.31 (2026-12-16) {: #3.105.31 }
+
+### REST API {: #3.105.31-rest-api }
+
+#### Bugfixes {: #3.105.31-rest-api-bugfix }
+
+- Fixed loading of DB_ENCRYPTION_KEY files containing "+" or "/" with cryptography>=51.
+- Fixed validation of user input for associating a user with a group that led to an arbitrary information oracle about that user's database fields. CVE-2026-119380
+- Marked credential fields in the azure storage serializer as write only. CVE-2026-142554
+- Orphan cleanup with `content_hrefs` now deletes only artifacts associated with the selected content.
+
+### Plugin API {: #3.105.31-plugin-api }
+
+No significant changes.
+
+### Pulp File {: #3.105.31-pulp-file }
+
+No significant changes.
+
+### Pulp Cert Guard {: #3.105.31-pulp-cert-guard }
 
 No significant changes.
 
@@ -3682,6 +3765,31 @@ No significant changes.
 
 ---
 
+## 3.85.40 (2026-12-16) {: #3.85.40 }
+
+### REST API {: #3.85.40-rest-api }
+
+#### Bugfixes {: #3.85.40-rest-api-bugfix }
+
+- Fixed loading of DB_ENCRYPTION_KEY files containing "+" or "/" with cryptography>=51.
+- Fixed validation of user input for associating a user with a group that led to an arbitrary information oracle about that user's database fields. CVE-2026-119380
+- Marked credential fields in the azure storage serializer as write only. CVE-2026-142554
+- Orphan cleanup with `content_hrefs` now deletes only artifacts associated with the selected content.
+
+### Plugin API {: #3.85.40-plugin-api }
+
+No significant changes.
+
+### Pulp File {: #3.85.40-pulp-file }
+
+No significant changes.
+
+### Pulp Cert Guard {: #3.85.40-pulp-cert-guard }
+
+No significant changes.
+
+---
+
 ## 3.85.39 (2026-12-09) {: #3.85.39 }
 
 ### REST API {: #3.85.39-rest-api }
@@ -5349,6 +5457,31 @@ No significant changes.
   [#6244](https://github.com/pulp/pulpcore/issues/6244)
 
 ### Pulp Cert Guard {: #3.74.0-pulp-cert-guard }
+
+No significant changes.
+
+---
+
+## 3.73.52 (2026-12-16) {: #3.73.52 }
+
+### REST API {: #3.73.52-rest-api }
+
+#### Bugfixes {: #3.73.52-rest-api-bugfix }
+
+- Fixed loading of DB_ENCRYPTION_KEY files containing "+" or "/" with cryptography>=51.
+- Fixed validation of user input for associating a user with a group that led to an arbitrary information oracle about that user's database fields. CVE-2026-119380
+- Marked credential fields in the azure storage serializer as write only. CVE-2026-142554
+- Orphan cleanup with `content_hrefs` now deletes only artifacts associated with the selected content.
+
+### Plugin API {: #3.73.52-plugin-api }
+
+No significant changes.
+
+### Pulp File {: #3.73.52-pulp-file }
+
+No significant changes.
+
+### Pulp Cert Guard {: #3.73.52-pulp-cert-guard }
 
 No significant changes.
 
@@ -9246,6 +9379,31 @@ No significant changes.
 No significant changes.
 
 ### Pulp Cert Guard
+
+No significant changes.
+
+---
+
+## 3.49.77 (2026-12-16) {: #3.49.77 }
+
+### REST API {: #3.49.77-rest-api }
+
+#### Bugfixes {: #3.49.77-rest-api-bugfix }
+
+- Fixed loading of DB_ENCRYPTION_KEY files containing "+" or "/" with cryptography>=51.
+- Fixed validation of user input for associating a user with a group that led to an arbitrary information oracle about that user's database fields. CVE-2026-119380
+- Marked credential fields in the azure storage serializer as write only. CVE-2026-142554
+- Orphan cleanup with `content_hrefs` now deletes only artifacts associated with the selected content.
+
+### Plugin API {: #3.49.77-plugin-api }
+
+No significant changes.
+
+### Pulp File {: #3.49.77-pulp-file }
+
+No significant changes.
+
+### Pulp Cert Guard {: #3.49.77-pulp-cert-guard }
 
 No significant changes.
 
