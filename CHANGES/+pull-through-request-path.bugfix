@@ -1,0 +1,1 @@
+Fixed pull-through content not being added to the repository when the request path differs from the content's relative path.
