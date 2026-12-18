@@ -8,6 +8,28 @@
 
 [//]: # (towncrier release notes start)
 
+## 3.126.2 (2026-12-17) {: #3.126.2 }
+
+### REST API {: #3.126.2-rest-api }
+
+#### Bugfixes {: #3.126.2-rest-api-bugfix }
+
+- The content app's directory listing now escapes the rendered path, preventing XSS via crafted base_path values.
+
+### Plugin API {: #3.126.2-plugin-api }
+
+No significant changes.
+
+### Pulp File {: #3.126.2-pulp-file }
+
+No significant changes.
+
+### Pulp Cert Guard {: #3.126.2-pulp-cert-guard }
+
+No significant changes.
+
+---
+
 ## 3.126.1 (2026-12-16) {: #3.126.1 }
 
 ### REST API {: #3.126.1-rest-api }
@@ -625,6 +647,28 @@ No significant changes.
 No significant changes.
 
 ### Pulp Cert Guard {: #3.119.0-pulp-cert-guard }
+
+No significant changes.
+
+---
+
+## 3.118.12 (2026-12-17) {: #3.118.12 }
+
+### REST API {: #3.118.12-rest-api }
+
+#### Bugfixes {: #3.118.12-rest-api-bugfix }
+
+- The content app's directory listing now escapes the rendered path, preventing XSS via crafted base_path values.
+
+### Plugin API {: #3.118.12-plugin-api }
+
+No significant changes.
+
+### Pulp File {: #3.118.12-pulp-file }
+
+No significant changes.
+
+### Pulp Cert Guard {: #3.118.12-pulp-cert-guard }
 
 No significant changes.
 
@@ -2036,6 +2080,28 @@ No significant changes.
 No significant changes.
 
 ### Pulp Cert Guard {: #3.106.0-pulp-cert-guard }
+
+No significant changes.
+
+---
+
+## 3.105.32 (2026-12-17) {: #3.105.32 }
+
+### REST API {: #3.105.32-rest-api }
+
+#### Bugfixes {: #3.105.32-rest-api-bugfix }
+
+- The content app's directory listing now escapes the rendered path, preventing XSS via crafted base_path values.
+
+### Plugin API {: #3.105.32-plugin-api }
+
+No significant changes.
+
+### Pulp File {: #3.105.32-pulp-file }
+
+No significant changes.
+
+### Pulp Cert Guard {: #3.105.32-pulp-cert-guard }
 
 No significant changes.
 
@@ -3765,6 +3831,28 @@ No significant changes.
 
 ---
 
+## 3.85.41 (2026-12-17) {: #3.85.41 }
+
+### REST API {: #3.85.41-rest-api }
+
+#### Bugfixes {: #3.85.41-rest-api-bugfix }
+
+- The content app's directory listing now escapes the rendered path, preventing XSS via crafted base_path values.
+
+### Plugin API {: #3.85.41-plugin-api }
+
+No significant changes.
+
+### Pulp File {: #3.85.41-pulp-file }
+
+No significant changes.
+
+### Pulp Cert Guard {: #3.85.41-pulp-cert-guard }
+
+No significant changes.
+
+---
+
 ## 3.85.40 (2026-12-16) {: #3.85.40 }
 
 ### REST API {: #3.85.40-rest-api }
@@ -5457,6 +5545,28 @@ No significant changes.
   [#6244](https://github.com/pulp/pulpcore/issues/6244)
 
 ### Pulp Cert Guard {: #3.74.0-pulp-cert-guard }
+
+No significant changes.
+
+---
+
+## 3.73.53 (2026-12-17) {: #3.73.53 }
+
+### REST API {: #3.73.53-rest-api }
+
+#### Bugfixes {: #3.73.53-rest-api-bugfix }
+
+- The content app's directory listing now escapes the rendered path, preventing XSS via crafted base_path values.
+
+### Plugin API {: #3.73.53-plugin-api }
+
+No significant changes.
+
+### Pulp File {: #3.73.53-pulp-file }
+
+No significant changes.
+
+### Pulp Cert Guard {: #3.73.53-pulp-cert-guard }
 
 No significant changes.
 
@@ -9379,6 +9489,28 @@ No significant changes.
 No significant changes.
 
 ### Pulp Cert Guard
+
+No significant changes.
+
+---
+
+## 3.49.78 (2026-12-17) {: #3.49.78 }
+
+### REST API {: #3.49.78-rest-api }
+
+#### Bugfixes {: #3.49.78-rest-api-bugfix }
+
+- The content app's directory listing now escapes the rendered path, preventing XSS via crafted base_path values.
+
+### Plugin API {: #3.49.78-plugin-api }
+
+No significant changes.
+
+### Pulp File {: #3.49.78-pulp-file }
+
+No significant changes.
+
+### Pulp Cert Guard {: #3.49.78-pulp-cert-guard }
 
 No significant changes.
 
