@@ -372,7 +372,8 @@ class Handler:
 
         Raises:
             DistroListings: when multiple matches are possible.
-            PathNotResolved: when not matched.
+            PathNotResolved: when not matched or the matched distribution's
+                plugin is not installed.
         """
         original_path = path
         path_ends_in_slash = path.endswith("/")
@@ -399,9 +400,20 @@ class Handler:
                     "publication__repository_version__content_ids",
                 )
                 .get(base_path__in=base_paths)
-                .cast()
             )
-            return distro_object
+            try:
+                return distro_object.cast()
+            except KeyError:
+                # The distribution's pulp_type belongs to a plugin that is not
+                # installed in this app (e.g. content created by a deployment
+                # with more plugins than this one). There is nothing we can
+                # serve, so report it as an unmatched path instead of crashing.
+                log.warning(
+                    _(
+                        "The plugin for distribution {name} ({pulp_type}) is not installed."
+                    ).format(name=distro_object.name, pulp_type=distro_object.pulp_type)
+                )
+                raise PathNotResolved(original_path)
         except ObjectDoesNotExist:
             if path.rstrip("/") in base_paths:
                 distros = distro_model.objects.filter(

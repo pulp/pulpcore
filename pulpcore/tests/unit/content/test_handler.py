@@ -264,6 +264,25 @@ async def create_distribution(remote, repository=None):
     )
 
 
+@pytest.mark.django_db
+def test_match_distribution_plugin_not_installed():
+    """A distribution whose plugin is missing resolves to 404 instead of a 500."""
+    # bulk_create skips the save hooks that would cast the distribution, the way a
+    # row left behind by a deployment that had the plugin installed would behave.
+    Distribution.objects.bulk_create(
+        [
+            Distribution(
+                name="ghost-distro",
+                base_path="ghost-distro",
+                pulp_type="test.notinstalled",
+            )
+        ]
+    )
+    assert "test.notinstalled" not in Distribution._pulp_model_map
+    with pytest.raises(PathNotResolved):
+        Handler._match_distribution("ghost-distro/")
+
+
 # The list_directory tests below are synchronous so the rows they create stay in the test
 # transaction and are rolled back. async_to_sync runs the handler's queries on this thread.
 @pytest.mark.django_db
