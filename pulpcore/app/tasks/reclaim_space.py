@@ -1,7 +1,8 @@
+from functools import partial
 from logging import getLogger
 
+from django.db import IntegrityError, transaction
 from django.db.models import F, Func
-from django.db.models.deletion import ProtectedError
 
 from pulpcore.app.models import (
     Artifact,
@@ -14,7 +15,44 @@ from pulpcore.app.models import (
 )
 from pulpcore.app.util import get_domain
 
+BATCH_SIZE = 2000
+
 log = getLogger(__name__)
+
+
+def _unlink_files(files, storage):
+    for name in files:
+        try:
+            storage.delete(name)
+        except Exception as error:
+            log.warning("Could not delete artifact file %s: %s", name, error)
+
+
+def _delete_artifacts_individually(artifact_pks):
+    deleted = 0
+    for artifact in Artifact.objects.filter(pk__in=artifact_pks):
+        try:
+            artifact.delete()
+        except IntegrityError as error:
+            log.debug(error)
+        else:
+            deleted += 1
+    return deleted
+
+
+def _delete_unreferenced_artifacts(artifact_pks, storage):
+    files = dict(
+        Artifact.objects.filter(pk__in=artifact_pks, content_memberships__isnull=True).values_list(
+            "pk", "file"
+        )
+    )
+    try:
+        _, deleted = Artifact.objects.filter(pk__in=files).delete()
+    except IntegrityError:
+        # A concurrent link surfaces as an FK violation; ProtectedError is an IntegrityError.
+        return _delete_artifacts_individually(files)
+    transaction.on_commit(partial(_unlink_files, list(files.values()), storage))
+    return deleted.get(Artifact._meta.label, 0)
 
 
 def reclaim_space(repo_pks, keeplist_rv_pks=None, force=False, **kwargs):
@@ -68,7 +106,6 @@ def reclaim_space(repo_pks, keeplist_rv_pks=None, force=False, **kwargs):
         ca_qs = ca_qs.filter(remoteartifact__isnull=False)
     # Count distinct artifacts in SQL without loading all artifact IDs into worker memory.
     artifact_pks = ca_qs.order_by().values_list("artifact_id", flat=True).distinct()
-    batch_size = 1000
 
     progress_bar = ProgressReport(
         message="Reclaim disk space",
@@ -79,8 +116,7 @@ def reclaim_space(repo_pks, keeplist_rv_pks=None, force=False, **kwargs):
     )
     progress_bar.save()
 
-    counter = 0
-    interval = 100
+    storage = domain.get_storage()
     # Keep artifact ID memory bounded by fetching ordered batches and resuming after
     # the last ID without retaining previously processed IDs.
     last_pk = None
@@ -88,29 +124,13 @@ def reclaim_space(repo_pks, keeplist_rv_pks=None, force=False, **kwargs):
         batch = artifact_pks
         if last_pk is not None:
             batch = batch.filter(artifact_id__gt=last_pk)
-        batch = list(batch.order_by("artifact_id")[:batch_size])
+        batch = list(batch.order_by("artifact_id")[:BATCH_SIZE])
         if not batch:
             break
         last_pk = batch[-1]
         # Clear every eligible link to each artifact before attempting deletion.
         ca_qs.filter(artifact_id__in=batch).update(artifact=None)
-        artifacts_to_delete = Artifact.objects.filter(pk__in=batch)
-
-        for artifact in artifacts_to_delete.iterator():
-            try:
-                # we need to manually call delete() because it cleans up the file on the filesystem
-                artifact.delete()
-            except ProtectedError as e:
-                # Rarely artifact could be shared between two different content units.
-                # Just log and skip the artifact deletion in this case
-                log.debug(e)
-            else:
-                progress_bar.done += 1
-                counter += 1
-
-            if counter >= interval:
-                progress_bar.save()
-                counter = 0
+        progress_bar.increase_by(_delete_unreferenced_artifacts(batch, storage))
 
     progress_bar.state = "completed"
     progress_bar.save()
