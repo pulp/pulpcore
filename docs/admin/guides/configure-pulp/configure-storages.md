@@ -15,6 +15,47 @@ Existing default storage configurations using the historical S3, Azure, or GCS
 
 Learn more on the [Settings Introduction](site:pulpcore/docs/admin/guides/configure-pulp/).
 
+## Try django-obstore
+
+Pulp bundles django-obstore for experimental S3 and Azure support. Install the `obstore`
+extra and the extras for the providers you plan to use in the Python environment of each
+Pulp service. For example, to use S3 and Azure:
+
+```bash
+python -m pip install 'pulpcore[obstore,s3,azure]'
+```
+
+To switch non-default S3 Domains, set `DOMAIN_STORAGE_OBSTORE_BACKENDS = ["s3"]`. Use
+`["azure"]` for Azure or `["s3", "azure"]` for both. This uses the existing Domain API,
+settings, and object keys. No database migration is needed. Removing a provider from the
+list switches it back on the next process restart. Keep the bucket or container and
+`location` prefix the same across both implementations. Verify that each can read objects
+written by the other before rolling out the setting.
+
+The obstore adapters reuse existing artifact keys. For a new artifact, Pulp verifies the
+SHA-256 digest against its key before uploading. This requires temporary disk space for
+the artifact during the upload. The adapters require overwrite naming for ordinary
+files so that Django does not generate alternate keys.
+
+To switch the default Domain, use `pulpcore.app.obstore_storage.S3Storage` or
+`pulpcore.app.obstore_storage.AzureStorage` as `STORAGES["default"]["BACKEND"]`. Put
+the supported legacy option names and values in `OPTIONS` explicitly, including the
+bucket or container. The adapters do not read django-storages' global settings. S3 can
+also use obstore's native credential chain when the default Domain omits explicit keys.
+For an experimental default GCS Domain, use `pulpcore.app.obstore_storage.GCSStorage` with
+django-obstore's native options and the `google` extra. This does not enable GCS
+Domain creation through the API.
+
+S3 supports explicit keys and session tokens, SigV4, path style custom endpoints, a
+prefix, and signed CloudFront URLs. Verify that your CloudFront distribution forwards the
+response query parameters. The adapter rejects gzip, custom ACLs, upload object parameters
+(including explicit encryption or storage class),
+public URL mode, and custom SDK or transfer settings. Azure supports account keys or a
+shared-key connection string, prefixes, cache control, and SAS URLs. Set
+`expiration_secs` for redirects to private containers. The adapter rejects Azure
+token credentials, incoming SAS credentials, custom domains, and upload object parameters.
+Keep the vendored django-storages implementation for Domains that depend on these settings.
+
 ## Local Filesystem (default)
 
 ### Example

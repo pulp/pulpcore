@@ -21,6 +21,35 @@ from pulpcore import constants
 
 
 @register()
+def domain_storage_obstore_backends(app_configs, **kwargs):
+    """Validate the experimental provider selection and its optional dependency."""
+    from pulpcore.app.storage_backends import backend_class
+
+    selected = settings.DOMAIN_STORAGE_OBSTORE_BACKENDS
+    if not isinstance(selected, list) or any(
+        value not in (constants.STORAGE_BACKENDS.S3, constants.STORAGE_BACKENDS.AZURE)
+        for value in selected
+    ):
+        return [
+            CheckError(
+                "DOMAIN_STORAGE_OBSTORE_BACKENDS must be a list containing only 's3' or 'azure'.",
+                id="pulpcore.E006",
+            )
+        ]
+    if selected:
+        try:
+            backend_class(selected[0])
+        except ImportError:
+            return [
+                CheckError(
+                    "Install pulpcore[obstore] to enable DOMAIN_STORAGE_OBSTORE_BACKENDS.",
+                    id="pulpcore.E006",
+                )
+            ]
+    return []
+
+
+@register()
 def storage_redirect_backend(app_configs, **kwargs):
     """Reject default storage that the content app cannot serve with redirects."""
     from pulpcore.app.storage_backends import backend_id

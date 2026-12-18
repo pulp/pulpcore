@@ -17,7 +17,6 @@ Artifact-delivery helpers:
 from contextlib import contextmanager
 from types import SimpleNamespace
 
-from django.conf import settings
 from django.utils.module_loading import import_string
 
 from pulpcore.constants import STORAGE_BACKENDS, STORAGE_RESPONSE_MAP
@@ -66,6 +65,13 @@ DOMAIN_STORAGE_BACKENDS = {
     STORAGE_BACKENDS.GCS: "pulpcore.vendor.storages.backends.gcloud.GoogleCloudStorage",
 }
 
+# Recognize these paths even when the default Domain alone uses django-obstore.
+OBSTORE_BACKENDS = {
+    STORAGE_BACKENDS.S3: "pulpcore.app.obstore_storage.S3Storage",
+    STORAGE_BACKENDS.AZURE: "pulpcore.app.obstore_storage.AzureStorage",
+    STORAGE_BACKENDS.GCS: "pulpcore.app.obstore_storage.GCSStorage",
+}
+
 # Stable backend IDs recognized by Pulp's storage helpers.
 BACKEND_IDS = frozenset(vars(STORAGE_BACKENDS).values())
 
@@ -87,9 +93,10 @@ def backend_id(value):
         return LEGACY_BACKENDS[value]
     if value in VENDORED_BACKEND_ALIASES:
         return VENDORED_BACKEND_ALIASES[value]
-    for kind, path in DOMAIN_STORAGE_BACKENDS.items():
-        if value == path and kind in BACKEND_IDS:
-            return kind
+    for implementations in (DOMAIN_STORAGE_BACKENDS, OBSTORE_BACKENDS):
+        for kind, path in implementations.items():
+            if value == path and kind in BACKEND_IDS:
+                return kind
     return None
 
 
@@ -99,6 +106,8 @@ def default_backend_id():
     Unrecognized custom default storages retain their path for compatibility,
     but cannot use Pulp's provider-specific redirect behavior.
     """
+    from django.conf import settings
+
     path = settings.STORAGES["default"]["BACKEND"]
     return backend_id(path) or path
 
@@ -119,9 +128,14 @@ def legacy_backend_path(value):
 
 def backend_path(kind):
     """Return the internally selected class path for a stable backend ID."""
+    # Pytest loads this module before DjangoDynaconf installs its settings object.
+    from django.conf import settings
+
     kind = backend_id(kind)
     if kind is None:
         raise ValueError("Unknown storage backend")
+    if kind in settings.DOMAIN_STORAGE_OBSTORE_BACKENDS:
+        return OBSTORE_BACKENDS[kind]
     return DOMAIN_STORAGE_BACKENDS[kind]
 
 
