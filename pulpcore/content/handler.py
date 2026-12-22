@@ -77,6 +77,14 @@ from pulpcore.metrics import artifacts_size_counter  # noqa: E402
 log = logging.getLogger(__name__)
 _current_distribution = ContextVar("current_distribution", default=None)
 
+# The objects a distribution serves from, by the foreign key that points to each of them.
+_DISTRIBUTION_RELATIONS = {
+    "repository_id": "repository",
+    "repository_version_id": "repository_version__repository",
+    "publication_id": "publication__repository_version__repository",
+    "remote_id": "remote",
+}
+
 # The "shared cache" (cdn/edge) should always ask pulp if their cache is still valid
 EDGE_CACHE_CONTROL = "public, max-age=0, must-revalidate"
 
@@ -382,26 +390,8 @@ class Handler:
         distro_model = cls.distribution_model or Distribution
         domain = get_domain()
         try:
-            distro_object = (
-                distro_model.objects.filter(pulp_domain=domain)
-                .select_related(
-                    "repository",
-                    "repository_version",
-                    "repository_version__repository",
-                    "publication",
-                    "remote",
-                    "pulp_domain",
-                    "publication__repository_version",
-                    "publication__repository_version__repository",
-                )
-                .defer(
-                    "repository_version__content_ids",
-                    "publication__repository_version__content_ids",
-                )
-                .get(base_path__in=base_paths)
-                .cast()
-            )
-            return distro_object
+            distro = distro_model.objects.filter(pulp_domain=domain).get(base_path__in=base_paths)
+            return cls._load_distribution(distro, domain)
         except ObjectDoesNotExist:
             if path.rstrip("/") in base_paths:
                 distros = distro_model.objects.filter(
@@ -421,6 +411,32 @@ class Handler:
             )
 
         raise PathNotResolved(original_path)
+
+    @staticmethod
+    def _load_distribution(distro, domain):
+        """
+        Load the detail object of a matched distribution together with the objects it points to.
+
+        Args:
+            distro (Distribution): The matched distribution.
+            domain (Domain): The domain the distribution was matched in.
+
+        Returns:
+            The detail object of the distribution, with its repository, repository version,
+            publication and remote loaded when it has them.
+
+        Raises:
+            ObjectDoesNotExist: when the distribution was deleted after it was matched.
+        """
+        queryset = distro.detail_model.objects.defer(
+            "repository_version__content_ids", "publication__repository_version__content_ids"
+        )
+        if related := [rel for fk, rel in _DISTRIBUTION_RELATIONS.items() if getattr(distro, fk)]:
+            # Without arguments, select_related() would follow every non-null foreign key.
+            queryset = queryset.select_related(*related)
+        detail = queryset.get(pk=distro.pk)
+        detail.pulp_domain = domain
+        return detail
 
     @classmethod
     def _select_checkpoint_publication(cls, distro, path):
