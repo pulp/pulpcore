@@ -182,7 +182,6 @@ class Repository(MasterModel):
         Creation of a RepositoryVersion should be done in a RQ Job.
 
         Args:
-            repository (pulpcore.app.models.Repository): to create a new version of
             base_version (pulpcore.app.models.RepositoryVersion): an optional repository version
                 whose content will be used as the set of content for the new version
 
@@ -322,9 +321,6 @@ class Repository(MasterModel):
         """
         Get the latest RepositoryVersion on a repository
 
-        Args:
-            repository (pulpcore.app.models.Repository): to get the latest version of
-
         Returns:
             pulpcore.app.models.RepositoryVersion: The latest RepositoryVersion, or a
                 RepositoryMembership for unversioned repositories.
@@ -339,9 +335,6 @@ class Repository(MasterModel):
     async def alatest_version(self):
         """
         Get the latest RepositoryVersion on a repository asynchronously
-
-        Args:
-            repository (pulpcore.app.models.Repository): to get the latest version of
 
         Returns:
             pulpcore.app.models.RepositoryVersion: The latest RepositoryVersion, or a
@@ -1706,7 +1699,8 @@ class RepositoryVersionContentDetails(models.Model):
         presence in this RepositoryVersion summary.
 
         Args:
-            obj (pulpcore.app.models.RepositoryVersion): The RepositoryVersion being serialized.
+            request (rest_framework.request.Request): Optional request passed to `reverse()`
+                when building the URLs.
         Returns:
             dict: {<pulp_type>: <url>}
         """
