@@ -451,6 +451,8 @@ class Handler:
                     repository_version__repository=distro.repository,
                     checkpoint=True,
                 )
+                .select_related("repository_version")
+                .defer("repository_version__content_ids")
                 .order_by("-pulp_created")
                 .first()
             )

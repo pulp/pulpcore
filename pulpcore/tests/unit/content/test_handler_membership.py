@@ -1,6 +1,7 @@
 """Database-backed checks of the content handler's repository membership lookups."""
 
 import uuid
+from datetime import timedelta
 from unittest.mock import AsyncMock
 
 import pytest
@@ -17,9 +18,12 @@ from pulpcore.plugin.models import (
     Content,
     ContentArtifact,
     Distribution,
+    Publication,
     Repository,
     RepositoryContent,
 )
+
+from pulp_file.app.models import FileDistribution
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.django_db]
 
@@ -353,3 +357,33 @@ async def test_unversioned_last_modified_is_time_content_was_added(created):
     await Handler._set_last_modified_header(headers, ca=ca, rv=membership)
 
     assert headers["Last-Modified"] == http_date(added.timestamp())
+
+
+@pytest.mark.parametrize("checkpoint", [True, False])
+async def test_serving_does_not_load_content_ids(serve, build_repository, created, checkpoint):
+    """Checkpoints and distributions of a version are served without the version's content_ids."""
+    repository, (version,), _ = await build_repository((["a.txt"], []))
+
+    @sync_to_async
+    def publish_and_distribute():
+        publication = Publication.objects.create(
+            repository_version=version, complete=True, pass_through=True, checkpoint=checkpoint
+        )
+        # Checkpoints are only served once they are in the past.
+        publication.pulp_created -= timedelta(seconds=10)
+        publication.save()
+        source = {"repository": repository} if checkpoint else {"repository_version": version}
+        name = str(uuid.uuid4())
+        distribution = FileDistribution.objects.create(
+            name=name, base_path=name, checkpoint=checkpoint, **source
+        )
+        created["distributions"].append(distribution.pk)
+        return distribution, Handler._format_checkpoint_timestamp(publication.pulp_created)
+
+    distribution, timestamp = await publish_and_distribute()
+    path = f"{timestamp}/a.txt" if checkpoint else "a.txt"
+
+    served, queries = await capture_sql(serve(distribution, path))
+
+    assert served.relative_path == "a.txt"
+    assert not [sql for sql in queries if '"content_ids"' in sql]

@@ -816,6 +816,7 @@ class Distribution(MasterModel):
                         .latest("pulp_created")
                         .cast()
                     )
+                    publication.repository_version = repo_version
                 except Publication.DoesNotExist:
                     pass
         elif self.repository:
