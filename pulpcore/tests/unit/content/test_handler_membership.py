@@ -19,6 +19,7 @@ from pulpcore.plugin.models import (
     ContentArtifact,
     Distribution,
     Publication,
+    PublishedArtifact,
     Repository,
     RepositoryContent,
 )
@@ -82,10 +83,10 @@ def build_repository(created):
 
 @pytest.fixture
 def create_distribution(created):
-    async def _create_distribution(repo_version):
+    async def _create_distribution(repo_version=None, publication=None):
         name = str(uuid.uuid4())
         distribution = await Distribution.objects.acreate(
-            name=name, base_path=name, repository_version=repo_version
+            name=name, base_path=name, repository_version=repo_version, publication=publication
         )
         created["distributions"].append(distribution.pk)
         return distribution
@@ -387,3 +388,49 @@ async def test_serving_does_not_load_content_ids(serve, build_repository, create
 
     assert served.relative_path == "a.txt"
     assert not [sql for sql in queries if '"content_ids"' in sql]
+
+
+async def publish(version):
+    return await Publication.objects.acreate(
+        repository_version=version, complete=True, pass_through=True
+    )
+
+
+async def test_published_file_is_served_without_listing_a_directory(
+    serve, build_repository, create_distribution, monkeypatch
+):
+    _, (version,), _ = await build_repository((["pkg/a.rpm"], []))
+    distribution = await create_distribution(publication=await publish(version))
+    monkeypatch.setattr(Handler, "list_directory", AsyncMock(side_effect=AssertionError))
+
+    served = await serve(distribution, "pkg/a.rpm")
+
+    assert served.relative_path == "pkg/a.rpm"
+
+
+async def test_published_directory_without_trailing_slash_redirects(
+    serve, build_repository, create_distribution
+):
+    _, (version,), _ = await build_repository((["pkg/a.rpm"], []))
+    distribution = await create_distribution(publication=await publish(version))
+
+    with pytest.raises(HTTPMovedPermanently):
+        await serve(distribution, "pkg")
+
+
+async def test_published_index_html(serve, build_repository, create_distribution, monkeypatch):
+    _, (version,), contents = await build_repository((["docs/index.html"], []))
+    publication = await publish(version)
+    await PublishedArtifact.objects.acreate(
+        publication=publication,
+        content_artifact=await ContentArtifact.objects.aget(content=contents["docs/index.html"]),
+        relative_path="docs/index.html",
+    )
+    distribution = await create_distribution(publication=publication)
+    monkeypatch.setattr(Handler, "list_directory", AsyncMock(side_effect=AssertionError))
+
+    served = await serve(distribution, "docs/")
+
+    assert served.relative_path == "docs/index.html"
+    with pytest.raises(HTTPMovedPermanently):
+        await serve(distribution, "docs")

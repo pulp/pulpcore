@@ -796,6 +796,12 @@ class Handler:
 
         return await sync_to_async(list_directory_blocking)()
 
+    async def _list_directory_with_extras(self, distro, repo_version, publication, path):
+        """List a directory, including the extra entries that the distribution adds to it."""
+        dir_list, dates, sizes = await self.list_directory(repo_version, publication, path)
+        dir_list.update(await sync_to_async(distro.content_handler_list_directory)(path))
+        return dir_list, dates, sizes
+
     @staticmethod
     async def _get_ca_from_rv(repover, relative_path):
         """Resolve content artifacts that may share the same artifact and path."""
@@ -910,34 +916,27 @@ class Handler:
             )()
 
         if publication:
-            try:
-                index_path = "{}index.html".format(rel_path)
-
-                await publication.published_artifact.aget(relative_path=index_path)
-                if not ends_in_slash:
-                    # index.html found, but user didn't specify a trailing slash
-                    raise HTTPMovedPermanently(f"{request.path}/")
-                original_rel_path = index_path
-                headers = self.response_headers(original_rel_path, distro)
-                # last-modified heuristic assumes distribution doesn't rollback to older publications
-                await self._set_last_modified_header(
-                    headers, last_modified=publication.pulp_created
-                )
-            except ObjectDoesNotExist:
-                dir_list, dates, sizes = await self.list_directory(None, publication, rel_path)
-                dir_list.update(
-                    await sync_to_async(distro.content_handler_list_directory)(rel_path)
-                )
-                if dir_list and not ends_in_slash:
-                    # Directory can be listed, but user did not specify trailing slash
-                    raise HTTPMovedPermanently(f"{request.path}/")
-                elif dir_list:
-                    return HTTPOk(
-                        headers={"Content-Type": "text/html"},
-                        text=self.render_html(
-                            dir_list, path=request.path, dates=dates, sizes=sizes
-                        ),
+            index_path = "{}index.html".format(rel_path)
+            index_html = publication.published_artifact.filter(relative_path=index_path)
+            if ends_in_slash:
+                if await index_html.aexists():
+                    original_rel_path = index_path
+                    headers = self.response_headers(original_rel_path, distro)
+                    # last-modified heuristic assumes distribution doesn't rollback to older publications
+                    await self._set_last_modified_header(
+                        headers, last_modified=publication.pulp_created
                     )
+                else:
+                    dir_list, dates, sizes = await self._list_directory_with_extras(
+                        distro, None, publication, rel_path
+                    )
+                    if dir_list:
+                        return HTTPOk(
+                            headers={"Content-Type": "text/html"},
+                            text=self.render_html(
+                                dir_list, path=request.path, dates=dates, sizes=sizes
+                            ),
+                        )
 
             # published artifact
             try:
@@ -987,6 +986,15 @@ class Handler:
                         return await self._stream_content_artifact(
                             request, StreamResponse(headers=headers), ca
                         )
+
+            if not ends_in_slash:
+                if await index_html.aexists():
+                    raise HTTPMovedPermanently(f"{request.path}/")
+                dir_list, __, __ = await self._list_directory_with_extras(
+                    distro, None, publication, rel_path
+                )
+                if dir_list:
+                    raise HTTPMovedPermanently(f"{request.path}/")
 
         # Grace-period fallback: serve from a recently-superseded publication
         if distro.SERVE_FROM_PUBLICATION:
