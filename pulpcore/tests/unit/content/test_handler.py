@@ -35,6 +35,8 @@ from pulpcore.plugin.models import (
     RepositoryVersion,
 )
 
+from pulp_file.app.models import FileDistribution, FileRepository
+
 
 @pytest.fixture
 def download_result_mock(tmp_path):
@@ -222,6 +224,22 @@ async def test_distribution_cache_is_request_scoped(aiohttp_client, monkeypatch,
     for name in distributions:
         await fetch(name)
     assert match_distribution.call_count == 4
+
+
+@pytest.mark.django_db
+def test_match_distribution_serving_a_repository_version():
+    """Async code can read the repository of the version, where Django can't load it on demand."""
+    name = str(uuid.uuid4())
+    repository = FileRepository.objects.create(name=name)
+    FileDistribution.objects.create(
+        name=name, base_path=name, repository_version=repository.latest_version()
+    )
+    distro = Handler._match_distribution(f"{name}/file.txt")
+
+    async def read_repository():
+        return distro.repository_version.repository
+
+    assert asyncio.run(read_repository()).pk == repository.pk
 
 
 # pytest-django fixtures does not work when testing async code
