@@ -1,0 +1,1 @@
+Improved the performance of serving files from publications by looking up the file before checking if its path is a directory.
