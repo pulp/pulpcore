@@ -1,0 +1,1 @@
+Improved the performance of serving checkpoints and distributions of a repository version by not loading the version's content IDs.
