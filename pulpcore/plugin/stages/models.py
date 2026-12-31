@@ -150,6 +150,7 @@ class DeclarativeContent:
         "_future",
         "_thaw_queue_event",
         "_resolved",
+        "_budget_bytes_acquired",
     )
 
     def __init__(self, content=None, d_artifacts=None, extra_data=None):
@@ -161,6 +162,9 @@ class DeclarativeContent:
         self._future = None
         self._thaw_queue_event = None
         self._resolved = False
+        # The saver cannot infer the reservation from artifacts after they are saved.
+        # None means no reservation; 0 is a reservation that still counts as an item.
+        self._budget_bytes_acquired = None
 
     @property
     def does_batch(self):

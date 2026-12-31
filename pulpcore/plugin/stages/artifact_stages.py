@@ -356,6 +356,7 @@ class ArtifactDownloader(GenericDownloader):
                 d_artifact.artifact.size or 0 for d_artifact in d_artifacts_to_download
             )
             await self.resource_budget.acquire(budget_bytes)
+            d_content._budget_bytes_acquired = budget_bytes
 
         try:
             if d_artifacts_to_download:
@@ -363,8 +364,9 @@ class ArtifactDownloader(GenericDownloader):
 
             await self.put(d_content)
         except BaseException:
-            if budget_bytes and self.resource_budget:
-                self.resource_budget.release(budget_bytes)
+            if d_content._budget_bytes_acquired is not None:
+                self.resource_budget.release(d_content._budget_bytes_acquired)
+                d_content._budget_bytes_acquired = None
             raise
 
         return len(d_artifacts_to_download)
@@ -432,12 +434,9 @@ class ArtifactSaver(Stage):
             # Release budget after temp files are cleaned up so the downloader can proceed
             if self.resource_budget:
                 for d_content in batch:
-                    budget_bytes = sum(
-                        d_artifact.artifact.size or 0
-                        for d_artifact in d_content.d_artifacts
-                        if not d_artifact.deferred_download
-                    )
-                    self.resource_budget.release(budget_bytes)
+                    if d_content._budget_bytes_acquired is not None:
+                        self.resource_budget.release(d_content._budget_bytes_acquired)
+                        d_content._budget_bytes_acquired = None
 
             for d_content in batch:
                 await self.put(d_content)
