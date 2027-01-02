@@ -1,0 +1,1 @@
+Fixed workers filling the disk during large syncs to S3 storage by keeping uploaded temporary files open.
