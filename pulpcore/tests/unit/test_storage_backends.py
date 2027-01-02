@@ -1,9 +1,13 @@
 """Tests for the stable Domain storage boundary."""
 
+import gc
+import weakref
 from io import BytesIO
 from types import SimpleNamespace
+from unittest import mock
 
 import pytest
+from django.core.files import File
 from django.test import override_settings
 
 from pulpcore.app.checks import storage_redirect_backend
@@ -382,3 +386,26 @@ def test_fallback_stream_bounds_reads_and_closes_on_error():
         assert stream.read(10) == b""
         raise RuntimeError("stop")
     assert file.closed
+
+
+def test_s3_upload_releases_the_file(tmp_path):
+    """The file is not kept open by a reference cycle once it has been uploaded."""
+    from pulpcore.vendor.storages.backends.s3 import S3Storage
+
+    path = tmp_path / "artifact"
+    path.write_bytes(b"data")
+    storage = S3Storage(bucket_name="test")
+    content = File(path.open("rb"))
+    content_ref = weakref.ref(content)
+
+    gc.disable()
+    try:
+        with mock.patch.object(S3Storage, "bucket") as bucket:
+            storage._save("artifact", content)
+            bucket.Object.return_value.upload_fileobj.assert_called_once()
+            bucket.reset_mock()
+        assert not content.closed
+        del content
+        assert content_ref() is None
+    finally:
+        gc.enable()
